@@ -16,6 +16,7 @@ import { LanguageSelect } from "./language-select";
 import { CustomerDrawerProvider, CustomerDrawerTrigger, CustomerNavigationDrawer } from "./customer-account-drawer";
 import { AccountIcon } from "@/features/account/icons";
 import { CustomerSignOut } from "./customer-sign-out";
+import { ProtectedHistory } from "@/features/panel/protected-history";
 
 export async function ShopHeader({ scope, name, signedIn, locale, search, cartQuantity, context, catalogNavigation }: {
   scope?: ShopScope; name?: string; signedIn?: boolean; locale: ShopLocale;
@@ -26,19 +27,21 @@ export async function ShopHeader({ scope, name, signedIn, locale, search, cartQu
 }) {
   const { common, catalog } = shopMessages(locale);
   const account = accountCopy(locale);
-  const customerScope = signedIn ? scope : undefined;
-  const searchState = search ?? (customerScope ? { value: "" } : undefined);
-  const token = customerScope ? (await cookies()).get(customerCookie)?.value : undefined;
-  const [profile, loadedCount, drawerCategories] = customerScope && token ? await Promise.all([
-    customerProfile(token, customerScope.store, customerScope.branch, customerScope.currency ?? "USD").catch(() => null),
-    cartQuantity === undefined ? getCart(customerScope, token).then((cart) => cart.total_quantity).catch(() => undefined) : cartQuantity,
-    catalogNavigation?.categories ?? availableCategories(customerScope).catch(() => []),
+  const requestedScope = signedIn ? scope : undefined;
+  const token = requestedScope ? (await cookies()).get(customerCookie)?.value : undefined;
+  const [profile, loadedCount, drawerCategories] = requestedScope && token ? await Promise.all([
+    customerProfile(token, requestedScope.store, requestedScope.branch, requestedScope.currency ?? "USD").catch(() => null),
+    cartQuantity === undefined ? getCart(requestedScope, token).then((cart) => cart.total_quantity).catch(() => undefined) : cartQuantity,
+    catalogNavigation?.categories ?? availableCategories(requestedScope).catch(() => []),
   ]) : [null, cartQuantity, []];
-  const count = signedIn ? loadedCount : 0;
+  const customerScope = profile ? requestedScope : undefined;
+  const searchState = search ?? (customerScope ? { value: "" } : undefined);
+  const count = customerScope ? loadedCount : 0;
   const displayedCount = count === undefined ? undefined : displayQuantity(count, locale);
   const signOutForm = <CustomerSignOut scope={scope} label={common.signOut} errorLabel={account.signOutError} />;
   const header = (
     <header className={customerScope ? "shop-header shop-header-customer" : "shop-header"}>
+      {customerScope && <ProtectedHistory />}
       <div className={scope && searchState ? "shell header-inner header-with-search" : "shell header-inner"}>
         <div className="header-brand">
           <Link className="wordmark" href={customerScope ? customerShopHref(customerScope) : scope ? shopHref(scope.store, scope.branch) : "/shop"}>
@@ -70,7 +73,7 @@ export async function ShopHeader({ scope, name, signedIn, locale, search, cartQu
               </span>
             </CustomerDrawerTrigger>
             <Link className="customer-orders-link" href={customerShopHref(customerScope, "/orders")}>{account.orders}</Link>
-          </> : signedIn ? signOutForm : <Link className="button header-button" href="/login">{common.signIn}</Link>}
+          </> : signedIn && !scope ? signOutForm : <Link className="button header-button" href="/login">{common.signIn}</Link>}
           {scope && (
             <Link className="cart-button" href={shopHref(scope.store, scope.branch, "/cart", new URLSearchParams({ currency: scope.currency ?? "USD" }))}
               aria-label={displayedCount === undefined ? common.cart : common.cartCount(displayedCount)}>

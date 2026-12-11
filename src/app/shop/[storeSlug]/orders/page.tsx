@@ -1,3 +1,4 @@
+import { expireSession } from "@/features/auth/session-expired";
 import { Suspense } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
@@ -29,7 +30,7 @@ async function OrdersContent({ params, searchParams }: Props) {
   try {
     orders = (await laravel<OrderSummary[]>("my-orders", { scope, token })).toSorted((first, second) => second.id - first.id);
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 401) redirect("/login");
+    if (error instanceof LaravelError && error.status === 401) await expireSession(customerCookie);
     if (error instanceof LaravelError && error.status === 404) notFound();
   }
 

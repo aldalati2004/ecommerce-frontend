@@ -6,6 +6,8 @@ export type CurrencyOption = { code: CurrencyCode; label: string };
 export type Quote = { total: string; shipping: string; currency_code: CurrencyCode };
 export type CheckoutState = {
   error?: string;
+  retryAt?: number;
+  outcomeUnknown?: boolean;
   reviewed?: { quote: Quote; addressId: number; shippingId: number; paymentId: number; currency: CurrencyCode };
 };
 

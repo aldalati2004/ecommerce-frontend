@@ -14,15 +14,16 @@ export function displayCurrencyCode(value: unknown) {
 }
 
 export function shopReturn(value: unknown): string | undefined {
-  if (typeof value !== "string" || value.length > 450 || !/^\/shop\/[a-z0-9-]+\/(?:cart|checkout|account)(?:\?|$)/.test(value)) return undefined;
+  if (typeof value !== "string" || value.length > 450
+    || !/^\/shop\/[a-z0-9-]+\/(?:cart|checkout|account|orders(?:\/\d+)?|invoices\/\d+)(?:\?|$)/.test(value)) return undefined;
   const url = new URL(value, "http://localhost");
-  const [, , store, section] = url.pathname.split("/");
-  if (!isSlug(store) || !["cart", "checkout", "account"].includes(section)) return undefined;
+  const [, , store, ...path] = url.pathname.split("/");
+  if (!isSlug(store)) return undefined;
   const rawBranch = url.searchParams.get("branch");
   const currency = displayCurrencyCode(url.searchParams.get("currency"));
   const params = new URLSearchParams({ currency });
   const view = url.searchParams.get("view");
-  if (section === "account" && (view === "addresses" || view === "profile" || view === "invoices")) params.set("view", view);
-  return shopHref(store, isSlug(rawBranch) ? rawBranch : undefined, "/" + section, params);
+  if (path[0] === "account" && view && ["addresses", "profile", "invoices", "payments", "notifications"].includes(view)) params.set("view", view);
+  return shopHref(store, isSlug(rawBranch) ? rawBranch : undefined, "/" + path.join("/"), params);
 }
 

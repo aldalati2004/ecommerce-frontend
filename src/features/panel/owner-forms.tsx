@@ -49,5 +49,5 @@ export function CreateManagerForm({ storeId, filter, locale }: { storeId: number
 export function OwnerProfileForm({ locale, profile }: { locale: ShopLocale; profile: Row }) {
   return <OperationForm locale={locale} branches={[]} preserveValues defaults={profile} submit={updateOwnerProfile}
     operation={{ label: "حفظ التعديلات", method: "PUT", path: "userme",
-      fields: [...identity, { key: "phone", label: "الهاتف", type: "tel", minLength: 10 }, ...passwords] }} />;
+      fields: [...identity, { key: "phone", label: "الهاتف", type: "tel" }] }} />;
 }

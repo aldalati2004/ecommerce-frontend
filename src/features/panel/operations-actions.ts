@@ -3,11 +3,14 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { cookieOptions, staffCookie, staffPath } from "@/features/auth/session";
+import { panelSessionCookie, sessionCookieOptions, staffCookie } from "@/features/auth/session";
+import { expireSession } from "@/features/auth/session-expired";
 import { laravel, LaravelError } from "@/shared/api/laravel";
 import { allowed, operationsContext, resourcePath } from "./operations-context";
 import { areaPaths, getField, type Area, type Operation, type Row, type Scope } from "./operations-model";
 import { modules } from "./operations-registry";
+import { isCheckoutAmount } from "@/features/checkout/decimal";
+import { manualPaymentKind } from "./operation-detail";
 
 export type OperationResult = {
   error?: string; success?: string; errors?: Record<string, string[]>; data?: Row;
@@ -55,7 +58,7 @@ export async function saveProductSpecificationValue(area: Area, scope: Scope, pr
       if (Number(value.product_variant_id) !== variantId) return missing;
     }
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 401) redirect("/login");
+    if (error instanceof LaravelError && error.status === 401) await expireSession(panelSessionCookie[area]);
     if (error instanceof LaravelError && [403, 404].includes(error.status)) return missing;
     return { error: "تعذّر الاتصال أو الحفظ. حدّث الصفحة وجرّب مرة تانية." };
   }
@@ -86,7 +89,7 @@ export async function saveProductPhoto(area: Area, scope: Scope, productId: numb
     try {
       await laravel(`productsImagePublic/${productId}/images/${imageId}`, { token: context.token, scope: context.scope });
     } catch (error) {
-      if (error instanceof LaravelError && error.status === 401) redirect("/login");
+      if (error instanceof LaravelError && error.status === 401) await expireSession(panelSessionCookie[area]);
       return { error: "السجل أو العملية غير متاحين بالسياق الحالي." };
     }
   }
@@ -125,6 +128,16 @@ async function executeOperation(context: Awaited<ReturnType<typeof operationsCon
   }
 
   try {
+    if (moduleKey === "users" && operation.method === "PUT" && id === context.user.id && body.password !== undefined) {
+      return { error: context.locale === "ar" ? "غيّر كلمة المرور من صفحة حسابك." : "Change your password from your account page." };
+    }
+    if (moduleKey === "payments" && operation.method === "PATCH" && id) {
+      const current = await laravel<Row>("payments/" + id, { token: context.token, scope });
+      const kind = manualPaymentKind(current, area);
+      if (!kind) return { error: context.locale === "ar" ? "الدفعة غير متاحة للتحصيل اليدوي." : "This payment is unavailable for manual collection." };
+      if (kind !== "sham_cash") delete body.transfer_reference;
+      if (!isCheckoutAmount(body.amount)) return { errors: { amount: [context.locale === "ar" ? "أدخل المبلغ المستلم بصيغة صحيحة." : "Enter a valid received amount."] } };
+    }
     const result = await laravel<Row>(path, { token: context.token, scope, method, body: requestBody });
     if (moduleKey === "users" && operation.method === "DELETE" && result?.message === "The admin account cannot be deleted") {
       return { error: "ما فيك تحذف حساب مدير أو سوبر أدمن." };
@@ -134,7 +147,7 @@ async function executeOperation(context: Awaited<ReturnType<typeof operationsCon
     return { success: "تم الحفظ.", data: operation.result ? result : undefined };
   } catch (error) {
     if (error instanceof LaravelError) {
-      if (error.status === 401) redirect("/login");
+      if (error.status === 401) await expireSession(panelSessionCookie[area]);
       if (error.status === 403) return { error: "ما عندك صلاحية لهالإجراء." };
       if (error.status === 404) return { error: "السجل أو العملية غير متاحين بالسياق الحالي." };
       if (moduleKey === "inventory" && error.status === 409) {
@@ -154,6 +167,6 @@ export async function staffLogout() {
   const jar = await cookies();
   const token = jar.get(staffCookie)?.value;
   if (token) await laravel("logout", { token, method: "POST" }).catch(() => undefined);
-  jar.set(staffCookie, "", { ...cookieOptions, path: staffPath, maxAge: 0 });
+  jar.set(staffCookie, "", sessionCookieOptions(staffCookie, true));
   redirect("/login");
 }

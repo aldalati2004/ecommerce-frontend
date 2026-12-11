@@ -13,12 +13,26 @@ export const staffCookie = "store_branch_session";
 export const ownerPath = "/panel/owner";
 export const staffPath = "/panel/staff";
 
+export const sessionPolicy = {
+  [customerCookie]: { path: "/", maxAge: 24 * 60 * 60, cleanup: "/shop/session-expired" },
+  [managerCookie]: { path: "/panel", maxAge: 12 * 60 * 60, cleanup: "/panel/session-expired" },
+  [ownerCookie]: { path: ownerPath, maxAge: 12 * 60 * 60, cleanup: ownerPath + "/session-expired" },
+  [staffCookie]: { path: staffPath, maxAge: 12 * 60 * 60, cleanup: staffPath + "/session-expired" },
+} as const;
+export type SessionCookie = keyof typeof sessionPolicy;
+export const panelSessionCookie = { owner: ownerCookie, manager: managerCookie, staff: staffCookie } as const;
+
 export const cookieOptions = {
   httpOnly: true,
   sameSite: "lax" as const,
   secure: process.env.SHOP_SECURE_COOKIES !== "false" && process.env.NODE_ENV === "production",
   path: "/",
 };
+
+export function sessionCookieOptions(name: SessionCookie, clear = false) {
+  const { path, maxAge } = sessionPolicy[name];
+  return { ...cookieOptions, path, maxAge: clear ? 0 : maxAge };
+}
 
 export type CartSelection = ShopScope & {
   variantId: number;

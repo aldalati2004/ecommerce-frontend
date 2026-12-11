@@ -205,3 +205,15 @@ html:has(.customer-account-drawer[open]) { overflow: hidden; }
   .account-shortcuts { grid-template-columns: 1fr; gap: 6px; }
   .account-shortcut { padding: 8px 11px; }
 }
+.account-confirm {
+  color: inherit;
+  background: var(--surface, Canvas);
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  padding: 1.25rem;
+  inline-size: min(28rem, calc(100vw - 2rem));
+  margin: auto;
+}
+.account-confirm::backdrop { background: rgb(0 0 0 / 55%); }
+.account-confirm form, .account-danger { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; }
+.account-invoice-list [data-unread="true"] { border-inline-start: 3px solid currentColor; padding-inline-start: .75rem; }

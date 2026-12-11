@@ -1,10 +1,10 @@
+import { expireSession } from "@/features/auth/session-expired";
 import "server-only";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { staffCookie } from "@/features/auth/session";
+import { panelSessionCookie, staffCookie } from "@/features/auth/session";
 import { laravel, LaravelError } from "@/shared/api/laravel";
 import { getShopLocale } from "@/shared/i18n/current-locale";
-import type { ShopLocale } from "@/shared/i18n/locale";
 import { ownerSession, type ManagedStore } from "./owner-session";
 import { managerSession } from "./session";
 import type { Branch, Manager } from "./types";
@@ -27,7 +27,7 @@ export async function staffSession() {
     const staff = await laravel<StaffWorkspace>("admin/staff-workspace", { token });
     return { token, staff };
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 401) redirect("/login");
+    if (error instanceof LaravelError && error.status === 401) await expireSession(staffCookie);
     if (error instanceof LaravelError && error.status === 403) redirect("/login?denied=1");
     throw error;
   }
@@ -53,7 +53,14 @@ async function operationIdentity(area: Area): Promise<Identity> {
 }
 
 export async function operationsContext(area: Area, requested: Partial<Scope>) {
-  const [identity, locale] = await Promise.all([operationIdentity(area), area !== "staff" ? getShopLocale() : "ar" as ShopLocale]);
+  let identity: Identity;
+  const locale = await getShopLocale();
+  try {
+    identity = await operationIdentity(area);
+  } catch (error) {
+    if (error instanceof LaravelError && error.status === 401) await expireSession(panelSessionCookie[area]);
+    throw error;
+  }
   const store = requested.store ? identity.stores.find(({ slug }) => slug === requested.store) : identity.stores[0];
   if (!store) notFound();
   const branch = requested.branch

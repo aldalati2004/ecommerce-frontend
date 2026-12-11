@@ -54,6 +54,12 @@
 .order-items > li, .order-list a { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .order-items > li { padding-block: 6px; border-block-end: 1px solid var(--line); }
 .order-items > li > bdi { white-space: nowrap; }
+.order-items > .receipt-item { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.receipt-item-prices { display: grid; gap: 4px; margin: 0; }
+.receipt-item-prices > div { display: flex; justify-content: space-between; gap: 10px; }
+.receipt-item-prices dt { color: var(--muted); }
+.receipt-item-prices dd { margin: 0; text-align: end; }
+.receipt-item-prices > div + div dd { font-weight: 700; }
 .order-list.checkout-card { gap: 0; padding: 0; }
 .order-list a { padding: 12px 15px; }
 .order-list li + li { border-block-start: 1px solid var(--line); }

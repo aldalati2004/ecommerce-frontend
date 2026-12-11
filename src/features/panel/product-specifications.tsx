@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { laravel, LaravelError } from "@/shared/api/laravel";
+import { panelSessionCookie } from "@/features/auth/session";
+import { expireSession } from "@/features/auth/session-expired";
 import { OperationForm } from "./operation-form";
 import { performOperation, saveProductSpecificationValue } from "./operations-actions";
 import { allowed, type OperationsContext } from "./operations-context";
@@ -41,7 +42,7 @@ async function loadSpecifications({ context, productId, variantId, specification
       ? await laravel<Specification>(`AdminSpecification/${specificationId}`, { token: context.token, scope: context.scope }) : undefined;
     return { variants, selected, values, names, specification };
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 401) redirect("/login");
+    if (error instanceof LaravelError && error.status === 401) await expireSession(panelSessionCookie[context.area]);
     return null;
   }
 }

@@ -5,6 +5,7 @@ import type { ShopLocale } from "@/shared/i18n/locale";
 import { shopMessages } from "@/shared/i18n/messages";
 import { login, register, resendCode, sendRegistrationPhoneCode, verifyEmail } from "./actions";
 import { requestPasswordReset, resendPasswordReset, resetPassword } from "./password-reset-actions";
+import { useRetryDelay } from "./use-retry-delay";
 
 export type AuthMode = "login" | "register" | "verify" | "forgot" | "reset";
 
@@ -17,6 +18,9 @@ export function AuthForm({ mode, locale, continueTo, phoneVerificationRequired }
   const [state, submit, pending] = useActionState(action, {});
   const [resendState, resend, resending] = useActionState(mode === "reset" ? resendPasswordReset : resendCode, {});
   const [phoneState, sendPhone, sendingPhone] = useActionState(sendRegistrationPhoneCode, {});
+  const waiting = useRetryDelay(state.retryAt);
+  const resendWaiting = useRetryDelay(resendState.retryAt);
+  const phoneWaiting = useRetryDelay(phoneState.retryAt);
   const { common, auth } = shopMessages(locale);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [loginMethod, setLoginMethod] = useState<"email" | "phone">("email");
@@ -89,7 +93,7 @@ export function AuthForm({ mode, locale, continueTo, phoneVerificationRequired }
             : <small id="signup-phone-hint" className="muted">{auth.phoneHint}</small>}
         </label>}
         {needsPhoneCode && <>
-          <button type="button" className="button secondary" onClick={requestPhoneCode} disabled={pending || sendingPhone}>
+          <button type="button" className="button secondary" onClick={requestPhoneCode} disabled={pending || sendingPhone || phoneWaiting}>
             {sendingPhone ? common.waiting : auth.sendSms}
           </button>
           {phoneState.notice && <p className="notice" role="status">{phoneState.notice}</p>}
@@ -116,13 +120,13 @@ export function AuthForm({ mode, locale, continueTo, phoneVerificationRequired }
           )}
         </>}
         {state.error && <p className="notice error" role="alert">{state.error}</p>}
-        <button className="button primary" disabled={pending || sendingPhone}>
+        <button className="button primary" disabled={pending || sendingPhone || waiting}>
           {pending ? common.waiting : labels[mode]}
         </button>
       </form>
       {codeEntry && (
         <form action={resend} className="resend">
-          <button type="submit" className="button secondary" disabled={resending}>
+          <button type="submit" className="button secondary" disabled={resending || resendWaiting}>
             {resending ? auth.resending : auth.resend}
           </button>
           {resendState.notice && <p role="status">{resendState.notice}</p>}

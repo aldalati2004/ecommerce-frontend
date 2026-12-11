@@ -92,7 +92,7 @@ export const modules: Record<string, Module> = {
       fields: [field("transfer_reference", "رقم الحوالة"), field("amount", "المبلغ المستلم فعلياً", "decimal", true), field("currency_code", "العملة المستلمة", "text", true)] } } },
   invoices: { title: "الفواتير", group: fulfillment, scope: "branch", permission: "view invoices", staffAllowed: true, list: "Admininvoices", show: "Admininvoices/:id",
     columns: [["invoice_number", "رقم الفاتورة"], ["sale_order_id", "رقم الطلب"], ["issued_at", "تاريخ الإصدار"]], filters: [search, ["sale_order_id", "رقم الطلب"]], sorts: [["-issued_at", "الأحدث أولاً"]] },
-  carts: { title: "سلال التسوّق", group: fulfillment, scope: "branch", permission: "view carts", list: "CartAdmin", id: "cart_id",
+  carts: { title: "سلال التسوّق", group: fulfillment, scope: "branch", permission: "view carts", list: "CartAdmin", show: "CartAdmin/:id", id: "cart_id",
     columns: [["user.id", "رقم الزبون"], ["user.f_name", "الاسم"], ["user.l_name", "الكنية"], ["user.email", "البريد"]], filters: [search, ["user_id", "رقم الزبون"]], sorts: [created, ["-updated_at", "آخر تحديث"]] },
   shipping: { title: "طرق الشحن", group: settings, scope: "store", permission: "view shippingmethod", list: "getAllShippingMethodsByAdmin", show: "getShippingMethodByAdmin/:id",
     columns: [["name", "طريقة الشحن"], ["cost", "التكلفة USD"], ["estimated_days", "الأيام المتوقعة"]], filters: [search, ["cost", "التكلفة"], ["estimated_days", "الأيام"]], sorts: [byName, ["cost", "التكلفة"]],

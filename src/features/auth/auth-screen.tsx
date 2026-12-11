@@ -50,6 +50,7 @@ async function ScreenContent({ mode, searchParams }: Props) {
           )}
           {mode === "login" && params.verified === "1" && <p className="notice success" role="status">{auth.verified}</p>}
           {mode === "login" && params.password === "reset" && <p className="notice success" role="status">{auth.resetSuccess}</p>}
+          {mode === "login" && params.expired === "1" && <p className="notice" role="status">{locale === "ar" ? "انتهت صلاحية الجلسة. سجّل دخولك من جديد." : "Your session expired. Please sign in again."}</p>}
           {mode === "login" && params.denied === "1" && <p className="notice error" role="alert">{locale === "ar" ? "ما عندك صلاحية الوصول لهاللوحة." : "This account cannot access that dashboard."}</p>}
           {mode === "verify" && params.delivery === "unavailable" && (
             <p className="notice error" role="alert">{auth.deliveryUnavailable}</p>

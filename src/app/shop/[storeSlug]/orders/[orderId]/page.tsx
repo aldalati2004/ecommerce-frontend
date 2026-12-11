@@ -1,3 +1,4 @@
+import { expireSession } from "@/features/auth/session-expired";
 import { Suspense } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
@@ -9,6 +10,7 @@ import type { SearchParams } from "@/features/catalog/catalog";
 import { checkoutCopy, moneyLabel, paymentLabel } from "@/features/checkout/copy";
 import type { CustomerOrder, ShamCashState } from "@/features/checkout/order-types";
 import { OrderReceipt } from "@/features/checkout/order-receipt";
+import { OrderControls } from "@/features/checkout/order-controls";
 import { PaymentRefresh, TransferForm } from "@/features/checkout/payment-controls";
 import { displayCurrencyCode, isSlug, shopHref } from "@/features/store-context/navigation";
 import { laravel, LaravelError } from "@/shared/api/laravel";
@@ -46,7 +48,7 @@ async function OrderContent({ params, searchParams }: Props) {
     isShamCash = (order.payment?.payment_method_code ?? order.payment?.payment_method?.code) === "sham_cash";
     if (isShamCash) transfer = await laravel<ShamCashState>(path + "/sham-cash", options);
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 401) redirect("/login");
+    if (error instanceof LaravelError && error.status === 401) await expireSession(customerCookie, customerShopHref(navigationScope, "/orders/" + orderId));
     if (error instanceof LaravelError && error.status === 404 && !order) notFound();
   }
 
@@ -100,6 +102,9 @@ async function OrderContent({ params, searchParams }: Props) {
                 </div>
               )}
               {refreshing && <PaymentRefresh locale={locale} />}
+              {invoice ? <Link className="text-link" href={customerShopHref(navigationScope, "/invoices/" + invoice.id)}>{copy.invoice}</Link> :
+                <p className="muted">{locale === "ar" ? "تظهر الفاتورة بعد تأكيد الدفع." : "The invoice appears after payment is confirmed."}</p>}
+              <OrderControls key={JSON.stringify([order.can_cancel, order.can_return, order.returns?.length])} order={order} scope={navigationScope} locale={locale} />
             </section>
             <OrderReceipt order={order} invoice={invoice} locale={locale} />
           </div>

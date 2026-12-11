@@ -1,9 +1,16 @@
 import type { Address, PaymentMethod, ShippingMethod } from "./types";
 
 export type Invoice = { id: number; invoice_number: string; issued_at: string };
-type OrderItem = {
+export type OrderItem = {
   id: number; product_variant_id?: number | null; product_name: string | null; sku: string; quantity: number;
   unit_price_local: string | number | null; unit_price: string | number;
+};
+export type OrderReturn = {
+  id: number; sale_order_item_id: number; quantity: number; reason: string; status: string;
+  refund_amount: string | null; currency_code: string | null; refund_reference: string | null; review_note: string | null;
+};
+export type Shipment = {
+  status: string; carrier: string | null; tracking_number: string | null; estimated_delivery_date: string | null;
 };
 
 export type CustomerOrder = {
@@ -16,6 +23,11 @@ export type CustomerOrder = {
   invoice: Invoice | null;
   shipping_method: ShippingMethod | null;
   address: Address | null;
+  shipment?: Shipment | null;
+  shipment_status?: string;
+  can_cancel?: boolean;
+  can_return?: boolean;
+  returns?: OrderReturn[];
 };
 
 export type ShamCashState = {

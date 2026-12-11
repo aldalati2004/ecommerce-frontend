@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { ShopScope } from "@/shared/api/laravel";
 import { displayQuantity, type ShopLocale } from "@/shared/i18n/locale";
 import { shopHref } from "@/features/store-context/navigation";
+import { useRetryDelay } from "@/features/auth/use-retry-delay";
 import { checkoutAction, saveCheckoutAddress } from "./actions";
 import { checkoutCopy, moneyLabel, shippingEstimate, shippingLabel } from "./copy";
 import {
@@ -26,6 +27,7 @@ export function CheckoutForm({ scope, addresses, shipping, methods, currencies, 
   );
   const [addressState, saveAddress, savingAddress] = useActionState(saveCheckoutAddress.bind(null, scope), {});
   const [state, submit, pending] = useActionState(checkoutAction.bind(null, scope), {} as CheckoutState);
+  const waiting = useRetryDelay(state.retryAt);
   const activeMethod = methods.find((item) => item.id === paymentId);
   const sham = activeMethod?.code === "sham_cash";
   const currency = sham ? shamCurrency : "USD";
@@ -120,15 +122,19 @@ export function CheckoutForm({ scope, addresses, shipping, methods, currencies, 
             </dl>
           )}
           {state.error && <p className="notice error" role="alert">{state.error}</p>}
-          {state.error === copy.checkoutError && (
-            <Link className="text-link" href={shopHref(scope.store, scope.branch, "/orders")}>{copy.orders}</Link>
+          {state.outcomeUnknown && (
+            <div role="status">
+              <p>{locale === "ar" ? "قد يكون الطلب انحفظ. راجع طلباتك والسلة قبل إعادة المحاولة." : "The order may have been created. Check your orders and cart before retrying."}</p>
+              <Link className="text-link" href={shopHref(scope.store, scope.branch, "/orders")}>{copy.orders}</Link>{" · "}
+              <Link className="text-link" href={shopHref(scope.store, scope.branch, "/cart")}>{locale === "ar" ? "عرض السلة" : "View cart"}</Link>
+            </div>
           )}
           <form className="checkout-summary-form" action={submit}>
             <input type="hidden" name="address_id" value={addressId} />
             <input type="hidden" name="shipping_method_id" value={shippingId} />
             <input type="hidden" name="payment_method_id" value={paymentId} />
             <input type="hidden" name="currency" value={currency} />
-            <button type="submit" name="intent" value={quote ? "place" : "review"} className="button primary" disabled={!canReview || pending}>
+            <button type="submit" name="intent" value={quote ? "place" : "review"} className="button primary" disabled={!canReview || pending || waiting || state.outcomeUnknown}>
               {pending ? copy.pending : quote ? copy.confirm : copy.review}
             </button>
           </form>

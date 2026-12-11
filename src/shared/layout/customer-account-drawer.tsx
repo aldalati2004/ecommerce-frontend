@@ -58,6 +58,8 @@ export function CustomerNavigationDrawer({ firstName, locale, scope, categories,
     { icon: "orders", label: account.orders, href: customerShopHref(scope, "/orders") },
     { icon: "addresses", label: account.addresses, href: accountHref(scope, "addresses") },
     { icon: "invoices", label: account.invoices, href: accountHref(scope, "invoices") },
+    { icon: "invoices", label: locale === "ar" ? "المدفوعات" : "Payments", href: accountHref(scope, "payments") },
+    { icon: "overview", label: locale === "ar" ? "الإشعارات" : "Notifications", href: accountHref(scope, "notifications") },
     { icon: "profile", label: account.profile, href: accountHref(scope, "profile") },
   ];
 
@@ -91,7 +93,7 @@ export function CustomerNavigationDrawer({ firstName, locale, scope, categories,
           </div>
         </div>
         <nav className="customer-account-drawer-links" aria-labelledby={accountId}>
-          {links.map(({ icon, label, href }) => <Link key={icon} href={href} onClick={() => drawer.current?.close()}>
+          {links.map(({ icon, label, href }) => <Link key={href} href={href} onClick={() => drawer.current?.close()}>
             <AccountIcon name={icon} /><span>{label}</span><span className="account-link-arrow" aria-hidden="true" />
           </Link>)}
         </nav>

@@ -6,7 +6,8 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   experimental: { serverActions: { bodySizeLimit: "5mb" } },
   async headers() {
-    return [{ source: "/panel/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] }];
+    const headers = [{ key: "Cache-Control", value: "private, no-store" }];
+    return [{ source: "/panel/:path*", headers }, { source: "/shop/:store/:section(account|cart|checkout|orders|invoices)/:rest*", headers }];
   },
   turbopack: {
     rules: {

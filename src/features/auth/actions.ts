@@ -3,13 +3,14 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { laravel, LaravelError } from "@/shared/api/laravel";
+import { isRecord } from "@/shared/api/http-error";
 import { getShopLocale } from "@/shared/i18n/current-locale";
 import { shopMessages } from "@/shared/i18n/messages";
 import { displayCurrencyCode, shopHref, shopReturn } from "@/features/store-context/navigation";
 import { sendCartAddition } from "@/features/cart/api";
-import { cookieOptions, customerCookie, managerCookie, ownerCookie, ownerPath, pendingItemCookie, pendingSelection, staffCookie, staffPath, verificationEmailCookie } from "./session";
+import { cookieOptions, customerCookie, managerCookie, ownerCookie, ownerPath, pendingItemCookie, pendingSelection, sessionCookieOptions, staffCookie, staffPath, verificationEmailCookie } from "./session";
 
-export type FormState = { error?: string; notice?: string; phoneError?: string; phoneCodeError?: string };
+export type FormState = { error?: string; notice?: string; phoneError?: string; phoneCodeError?: string; retryAt?: number };
 
 function field(form: FormData, name: string) {
   const value = form.get(name);
@@ -21,7 +22,8 @@ function emailAddress(form: FormData) {
 }
 
 function formError(error: unknown, fallback: string, rateLimited: string): FormState {
-  return { error: error instanceof LaravelError && error.status === 429 ? rateLimited : fallback };
+  return error instanceof LaravelError && error.status === 429
+    ? { error: rateLimited, retryAt: error.retryAt } : { error: fallback };
 }
 
 export async function login(_: FormState, form: FormData): Promise<FormState> {
@@ -34,10 +36,11 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   try {
     result = await laravel<typeof result>("login", {
       body: { ...identifier, password: field(form, "password"), audience: "workspace" },
+      validate: (value) => isRecord(value) && typeof value.Token === "string" && typeof value.workspace === "string",
     });
   } catch (error) {
     if (error instanceof LaravelError) {
-      if (error.payload.code === "email_verification_required") {
+      if (error.status === 403 && error.payload.code === "email_verification_required") {
         const verificationEmail = byPhone ? error.payload.verification_email : email;
         if (!verificationEmail) return { error: auth.signInFailed };
         jar.set(verificationEmailCookie, verificationEmail, { ...cookieOptions, maxAge: 1800 });
@@ -59,23 +62,23 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
     "branch-manager": { name: staffCookie, path: staffPath },
     accountant: { name: staffCookie, path: staffPath },
     cashier: { name: staffCookie, path: staffPath },
-  };
+  } as const;
   const staffSession = Object.hasOwn(staffLogin, workspace) ? staffLogin[workspace as keyof typeof staffLogin] : null;
   if (!staffSession && workspace !== "shop") return { error: auth.signInFailed };
 
-  for (const { name, path } of [staffLogin.owner, staffLogin.manager, staffLogin.cashier]) {
-    if (name !== staffSession?.name) jar.set(name, "", { ...cookieOptions, path, maxAge: 0 });
+  for (const { name } of [staffLogin.owner, staffLogin.manager, staffLogin.cashier]) {
+    if (name !== staffSession?.name) jar.set(name, "", sessionCookieOptions(name, true));
   }
   if (staffSession) {
     const { name, path } = staffSession;
     jar.delete(customerCookie);
     jar.delete(verificationEmailCookie);
     jar.delete(pendingItemCookie);
-    jar.set(name, token, { ...cookieOptions, path, maxAge: 12 * 60 * 60 });
+    jar.set(name, token, sessionCookieOptions(name));
     redirect(path);
   }
 
-  jar.set(customerCookie, token, { ...cookieOptions, maxAge: 60 * 60 * 24 });
+  jar.set(customerCookie, token, sessionCookieOptions(customerCookie));
   jar.delete(verificationEmailCookie);
   const item = await pendingSelection();
   jar.delete(pendingItemCookie);
@@ -85,6 +88,10 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   try {
     await sendCartAddition(item, token);
   } catch (error) {
+    if (error instanceof LaravelError && error.status === 401) {
+      jar.set(customerCookie, "", sessionCookieOptions(customerCookie, true));
+      redirect("/login?expired=1");
+    }
     status = error instanceof LaravelError && error.status === 422 ? "stock" : "check";
   }
   redirect(shopHref(item.store, item.branch, "/cart", new URLSearchParams({ status, currency: displayCurrencyCode(item.currency) })));

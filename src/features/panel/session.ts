@@ -1,3 +1,4 @@
+import { expireSession } from "@/features/auth/session-expired";
 import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -13,7 +14,7 @@ export async function managerSession() {
     const manager = await laravel<Manager>("admin/manager-session", { token });
     return { token, manager };
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 401) redirect("/login");
+    if (error instanceof LaravelError && error.status === 401) await expireSession(managerCookie);
     if (error instanceof LaravelError && error.status === 403) redirect("/login?denied=1");
     throw error;
   }
