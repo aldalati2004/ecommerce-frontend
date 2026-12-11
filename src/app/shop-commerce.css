@@ -30,9 +30,8 @@ body { font-family: "Noto Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif; }
 .auth-password-toggle { padding: 4px 0; justify-self: start; font-size: .79rem; color: var(--link); border: 0; background: transparent; }
 .auth-login-method { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; min-inline-size: 0; border: 0; }
 .auth-login-method legend { margin-block-end: 6px; padding: 0; font-weight: 700; }
-.auth-login-method label { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--field-line); border-radius: 8px; cursor: pointer; }
-.auth-login-method label:has(input:checked) { color: var(--link); background: var(--soft); border-color: var(--accent); }
-.auth-login-method input[type="radio"] { width: 1em; height: 1em; padding: 0; margin: 0; accent-color: var(--accent); }
+.auth-login-method button { padding: 6px 10px; color: var(--ink); background: var(--surface); border: 1px solid var(--field-line); border-radius: 8px; cursor: pointer; }
+.auth-login-method button[aria-pressed="true"] { color: var(--link); background: var(--soft); border-color: var(--accent); }
 .shop-header .wordmark { min-width: 0; }
 .shop-header .wordmark bdi { max-width: min(26vw, 240px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shop-header .header-brand { min-width: 0; }

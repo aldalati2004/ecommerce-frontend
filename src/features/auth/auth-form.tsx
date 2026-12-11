@@ -59,17 +59,14 @@ export function AuthForm({ mode, locale, continueTo, phoneVerificationRequired }
           </div>
         )}
         {signingIn && (
-          <fieldset className="auth-login-method">
-            <legend>{auth.loginMethod}</legend>
-            <label>
-              <input type="radio" name="login_method" value="email" checked={loginMethod === "email"} onChange={() => setLoginMethod("email")} />
-              {auth.email}
-            </label>
-            <label>
-              <input type="radio" name="login_method" value="phone" checked={loginMethod === "phone"} onChange={() => setLoginMethod("phone")} />
-              {auth.phone}
-            </label>
-          </fieldset>
+          <>
+            <input type="hidden" name="login_method" value={loginMethod} />
+            <fieldset className="auth-login-method">
+              <legend>{auth.loginMethod}</legend>
+              <button type="button" aria-pressed={loginMethod === "email"} onClick={() => setLoginMethod("email")}>{auth.email}</button>
+              <button type="button" aria-pressed={loginMethod === "phone"} onClick={() => setLoginMethod("phone")}>{auth.phone}</button>
+            </fieldset>
+          </>
         )}
         {codeEntry ? (
           <label>{auth.code}
