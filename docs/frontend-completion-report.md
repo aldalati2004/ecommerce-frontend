@@ -45,7 +45,7 @@ Node.js 26.13.1 وnpm 11.20.0 وPHP 8.5.12 وPostgreSQL 18.7. الباك نسخ�
 | `npm run test:e2e -- --output test-results/handoff-final` | نجح 16 اختبار Chromium في 2.4 دقيقة باستخدام بناء الإنتاج. منها 10 مع Laravel وقاعدة PostgreSQL 18.7 معزولة، و3 لأخطاء الشبكة والخدمة، و3 للمقاسات 360 و768 و1440 بكسل. صفر فشل أو تخطٍ |
 | `git -c core.safecrlf=false diff --check` | نجح |
 
-تحقق اختبار المهلة من أن Laravel أنشأ الطلب مرة واحدة مع بقاء نتيجة الإرسال غامضة للواجهة. اختُبرت استجابة `503` من دون إظهار تفاصيل داخلية، واستجابة `429` مع `Retry-After`. تشغيل GitHub Actions المستضاف لم يُنفّذ، فالتغييرات موجودة على فرع العمل المحلي.
+تحقق اختبار المهلة من أن Laravel أنشأ الطلب مرة واحدة مع بقاء نتيجة الإرسال غامضة للواجهة. اختُبرت استجابة `503` من دون إظهار تفاصيل داخلية، واستجابة `429` مع `Retry-After`.
 
 ## مراجعة لقطتي الفاتورة والكاشير قبل التسليم
 
@@ -53,6 +53,14 @@ Node.js 26.13.1 وnpm 11.20.0 وPHP 8.5.12 وPostgreSQL 18.7. الباك نسخ�
 - **الكاشير.** التقط الاختبار السابق الصورة عند ظهور عنصر `main`، بينما كان `Suspense` في `operations.tsx` يعرض `Loading section…`. انتظر الاختبار المحدّث على `/panel/staff` حتى ظهر جدول `GET /api/payments` وفيه سجل الطلب التجريبي ومبلغه `30.00 USD`، وتحقق من اختفاء عبارة التحميل قبل التصوير. فتح السجل من الجدول ونجح تأكيد التحصيل وتحقّق صدور الفاتورة. حالة التحميل كانت مؤقتة ضمن بيئة الاختبار، لذلك اقتصر تغيير مسار الكاشير على الاختبار واللقطة.
 - **الاختبار المركّز.** نجح `npm run test:e2e -- --grep 'real cash, Sham Cash and permitted legacy collection' --output test-results/handoff-focused` باختبار واحد. تحقق `tests/unit/commerce.test.ts` أيضاً من ضرب الكمية مع الكسور العشرية. لقطتا [فاتورة الهاتف](../test-results/handoff-final/laravel-real-cash-Sham-Cas-ace82-pose-authoritative-invoices/invoice-mobile.png) و[دفعات الكاشير بعد التحميل](../test-results/handoff-final/laravel-real-cash-Sham-Cas-ace82-pose-authoritative-invoices/cashier-payments-loaded.png) من التشغيل النهائي على بناء الإنتاج مع PostgreSQL المعزول.
 - **حد محاولات الدخول أثناء الاختبار.** نجحت ملاحظتا التسليم في تشغيلَي الانحدار الأولين. أعاد Laravel `429` في الفحص الأخير فيهما قبل الوصول إلى تحقق الصلاحية، فكانت النتيجة `15 passed / 1 failed` في كل تشغيل. يستخدم فحص منع الزبون من تعديل كلمة مرور حساب آخر الآن توكن Sanctum صادراً من تجهيزات حساب الاختبار الحالية. تبقى محاولات الدخول الفعلية واختبارات `429` منفصلة في المجموعة نفسها. صلاحيات Laravel وحد المحاولات كما هما.
+
+## متابعة PR #1
+
+- سجّل تشغيل الدفع وتشغيل طلب الدمج للـcommit `5e615f4` الخطأ `TS2304` على `RouteContext` في مسار QR، وتوقّف `npm run typecheck` عند رمز الخروج 2. كانت أنواع مسارات Next.js موجودة بعد البناء المحلي في التحقق السابق. تظهر التفاصيل في [تعليقات فحص الـPR](https://github.com/aldalati2004/ecommerce-frontend/pull/1/checks) و[تشغيل الدفع](https://github.com/aldalati2004/ecommerce-frontend/actions/runs/48870955930) و[تشغيل طلب الدمج](https://github.com/aldalati2004/ecommerce-frontend/actions/runs/48871863006). السجل الكامل يطلب تسجيل الدخول.
+- أصبح `npm run typecheck` ينفّذ `next typegen && tsc --noEmit`. يستدعي CI السكربت نفسه قبل البناء. يستخدم زر فلاتر الدفعات في لوحة الموظفين ترجمة اللوحة الحالية، ويغطي اختبار Playwright تسمية الزر بالإنجليزية والعربية بعد تغيير اللغة من القائمة.
+- أُعيد إنتاج `TS2304` عبر `npm run typecheck -- --incremental false` على نسخة مؤقتة من `5e615f4` بعد `npm ci` وقبل توليد `.next/types`. بعد نسخ الإصلاح إلى النسخة نفسها نجح `npm run lint -- --max-warnings 0` ونجح `npm run typecheck` قبل أي بناء مع توليد أنواع المسارات. نجح `npm run test:unit` بنتيجة 29 اختباراً ونجح `npm run build` على Next.js 16.5.0.
+- نجح `npm run test:e2e:smoke -- --output test-results/pr1-smoke` بنتيجة 3 اختبارات. نجح `npm run test:e2e -- --grep 'real staff Payments filter button follows the selected language' --output test-results/pr1-payments-locale` بنتيجة اختبار واحد مع Laravel وPostgreSQL المعزولين. تحقق الاختبار من ظهور `Apply filters` بالإنجليزية و`تطبيق الفلاتر` بعد اختيار العربية. يعتمد هذا الاختبار المركّز على Laravel، وتستمر فحوص CI العامة بالعمل بدون باك.
+- بقي تحذير GitHub Actions الخاص بإصدارات `actions/checkout@v4` و`actions/setup-node@v4` منفصلاً عن فشل TypeScript. الإصلاح محلي ولم يُشغّل GitHub Actions عليه بعد.
 
 ## حدود التحقق قبل الإنتاج
 

@@ -299,7 +299,7 @@ function Filters({ module, context, moduleKey, query, clearHref, reportQuery }: 
   return <form className="panel-card operation-filters" action={areaPaths[context.area]} method="get">
     <input type="hidden" name="unit" value={moduleKey} /><input type="hidden" name="store" value={context.store.slug} /><input type="hidden" name="branch" value={context.branch.slug} />
     {advancedFields}
-    <button className="button secondary">تطبيق الفلاتر</button>
+    <button className="button secondary">{t("تطبيق الفلاتر")}</button>
   </form>;
 }
 

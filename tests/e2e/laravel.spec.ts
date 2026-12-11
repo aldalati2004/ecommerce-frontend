@@ -242,6 +242,16 @@ test("real owner, manager and accountant modules load within their workspace", a
   })).status()).toBe(403);
 });
 
+test("real staff Payments filter button follows the selected language", async ({ page }) => {
+  await login(page, "cashier");
+  await expect(page).toHaveURL(/\/panel\/staff/);
+  await page.goto("/panel/staff?unit=payments");
+  await expect(page.getByRole("button", { name: "Apply filters", exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("ar");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ar");
+  await expect(page.getByRole("button", { name: "تطبيق الفلاتر", exact: true })).toBeVisible();
+});
+
 test("real cash, Sham Cash and permitted legacy collection expose authoritative invoices", async ({ page, request }, info) => {
   const buyer = await token(request, "customer");
   const owner = await token(request, "owner");
