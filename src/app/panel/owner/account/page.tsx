@@ -1,5 +1,8 @@
 import { Suspense } from "react";
 import { OwnerProfileForm } from "@/features/panel/owner-forms";
+import { PasswordForm } from "@/features/account/forms";
+import { expireSession } from "@/features/auth/session-expired";
+import { ownerCookie } from "@/features/auth/session";
 import { ownerDestinations } from "@/features/panel/owner-navigation";
 import { ownerSession } from "@/features/panel/owner-session";
 import { OwnerNavLink, OwnerShell } from "@/features/panel/owner-shell";
@@ -12,8 +15,9 @@ import { ShopLoading } from "@/shared/layout/shop-loading";
 async function Account() {
   const [{ owner, token }, locale] = await Promise.all([ownerSession(), getShopLocale()]);
   const t = panelTranslator(locale);
-  const profile = await laravel<{ f_name: string; l_name: string; email: string; phone: string | null }>("userme", { token }).catch((error: unknown) => {
-    if (error instanceof LaravelError && [401, 403].includes(error.status)) return null;
+  const profile = await laravel<{ f_name: string; l_name: string; email: string; phone: string | null }>("userme", { token }).catch(async (error: unknown) => {
+    if (error instanceof LaravelError && error.status === 401) await expireSession(ownerCookie);
+    if (error instanceof LaravelError && error.status === 403) return null;
     throw error;
   });
   const operations = "/panel/owner/operations?unit=";
@@ -28,7 +32,11 @@ async function Account() {
     <div className="owner-content">
       <header className="owner-operations-heading"><h1>{t("حسابي")}</h1></header>
       <section className="panel-card owner-profile">
-        {profile ? <OwnerProfileForm locale={locale} profile={profile} /> : <p role="alert" className="notice error">{t("ما عندك صلاحية لهالإجراء.")}</p>}
+        {profile ? <>
+          <OwnerProfileForm locale={locale} profile={profile} />
+          <h2>{locale === "ar" ? "كلمة المرور" : "Password"}</h2>
+          <PasswordForm scope={null} locale={locale} />
+        </> : <p role="alert" className="notice error">{t("ما عندك صلاحية لهالإجراء.")}</p>}
       </section>
     </div>
   </OwnerShell>;

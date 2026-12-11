@@ -1,4 +1,4 @@
-import { getField, type Operation, type Option, type Row } from "./operations-model";
+import { getField, type Area, type Operation, type Option, type Row } from "./operations-model";
 
 export const labels: Record<string, string> = {
   user: "زبون", admin: "مدير المتجر", super_admin: "السوبر أدمن",
@@ -12,7 +12,23 @@ const shipmentOptions: Record<string, Option[]> = {
   out_for_delivery: [["out_for_delivery", "خرج للتسليم"], ["delivered", "تم التسليم"]],
 };
 
-export function fieldsFor(module: string, row: Row, columns: readonly Option[]) {
+export function manualPaymentKind(row: Row, area: Area) {
+  if (!["pending", "failed"].includes(String(row.status))) return null;
+  const code = getField(row, "payment_method.code") ?? row.payment_method_code ?? null;
+  const method = getField(row, "payment_method.name") ?? row.payment_method_name;
+  const order = String(getField(row, "sale_order.status"));
+  if (code === "sham_cash" || row.merchant_reference || row.sham_cash_qr_path) {
+    return order === "pending" && row.merchant_reference && typeof row.transfer_reference === "string" && row.transfer_reference !== "" ? "sham_cash" : null;
+  }
+  if (code === "cash" || (code === null && typeof method === "string" && method.toLowerCase() === "cash")) {
+    return order === "pending" ? "cash" : null;
+  }
+  return area !== "staff" && code === null && typeof method === "string" && method.trim() !== ""
+    && !/visa|stripe|paypal|online|gateway|mastercard|sandbox/i.test(method)
+    && ["pending", "shipped", "delivered"].includes(order) ? "legacy" : null;
+}
+
+export function fieldsFor(module: string, row: Row, columns: readonly Option[], area: Area = "owner") {
   let detailColumns = columns;
   let record = row;
   if (module === "orders") {
@@ -52,18 +68,18 @@ export function fieldsFor(module: string, row: Row, columns: readonly Option[]) 
         };
       }
       if (module === "payments" && key === "confirm") {
-        const method = getField(row, "payment_method.code") ?? getField(row, "payment_method.name");
-        const shamCash = method === "sham_cash";
-        const cash = typeof method === "string" && method.toLowerCase() === "cash";
-        const pending = ["pending", "failed"].includes(String(row.status));
-        if (!pending || getField(row, "sale_order.status") !== "pending" || (!cash && !(shamCash && row.transfer_reference))) return null;
+        const kind = manualPaymentKind(row, area);
+        if (!kind) return null;
+        const shamCash = kind === "sham_cash";
+        const currency = String(row.required_currency ?? row.currency_code ?? "");
+        const receivedCurrencies = [...new Set([currency, "USD", "SYP"].filter((value) => /^[A-Z]{3}$/.test(value)))];
         return {
           operation: { ...operation, fields: operation.fields?.flatMap((field) => field.key === "transfer_reference"
             ? shamCash ? [{ ...field, required: true }] : []
             : field.key === "currency_code"
-              ? [{ ...field, type: "select", options: Array.from(new Set(["USD", "SYP", String(row.currency_code)])).map((code): Option => [code, code]) }]
+              ? [{ ...field, type: "select", options: receivedCurrencies.map((code): Option => [code, code]) }]
               : [field]) },
-          defaults: { transfer_reference: row.transfer_reference },
+          defaults: { transfer_reference: row.transfer_reference, currency_code: currency },
         };
       }
       if ((module === "notifications" || module === "platform-notifications") && row.read_at) return null;

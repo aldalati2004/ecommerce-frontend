@@ -15,7 +15,7 @@ async function sendResetCode(email: string): Promise<FormState> {
     const result = await laravel<{ message: string }>("password/forgot", { body: { email } });
     return { notice: result.message };
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 429) return { error: auth.rateLimited };
+    if (error instanceof LaravelError && error.status === 429) return { error: auth.rateLimited, retryAt: error.retryAt };
     if (error instanceof LaravelError && error.status === 422) return { error: auth.resetEmailRequired };
     return { error: auth.resetUnavailable };
   }
@@ -48,7 +48,7 @@ export async function resetPassword(_: FormState, form: FormData): Promise<FormS
   try {
     await laravel("password/reset", { body: { email, code: String(form.get("code") ?? "").trim(), password, password_confirmation } });
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 429) return { error: auth.rateLimited };
+    if (error instanceof LaravelError && error.status === 429) return { error: auth.rateLimited, retryAt: error.retryAt };
     if (error instanceof LaravelError && error.status === 422) {
       return { error: error.payload.errors?.password?.[0] ?? auth.resetCodeInvalid };
     }

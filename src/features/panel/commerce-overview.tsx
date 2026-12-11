@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { laravel, LaravelError, productImageUrl } from "@/shared/api/laravel";
+import { panelSessionCookie } from "@/features/auth/session";
+import { expireSession } from "@/features/auth/session-expired";
 import { displayDate, displayPercent, displayQuantity, type ShopLocale } from "@/shared/i18n/locale";
 import { CommerceChart, CommerceSparkline, type CommercePoint } from "./commerce-chart";
 import { amount, PanelIcon, statusLabel, Status } from "./display";
@@ -101,7 +102,7 @@ export async function CommerceOverview({ token, locale, area, store, branch, sel
   try {
     data = await laravel<Overview>("admin/overview?" + params, { token });
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 401) redirect("/login");
+    if (error instanceof LaravelError && error.status === 401) await expireSession(panelSessionCookie[area]);
   }
   if (!data && directoryStoreCount !== undefined) return <div className="owner-directory-metrics">
     <div><span>{t("المتاجر")}</span><strong>{displayQuantity(directoryStoreCount, locale)}</strong><small>{t("العدد الحالي لكل المتاجر")}</small></div>

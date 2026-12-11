@@ -1,5 +1,6 @@
 "use server";
 
+import { expireSession } from "@/features/auth/session-expired";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -14,9 +15,9 @@ function value(form: FormData, key: string) {
   return typeof field === "string" ? field : "";
 }
 
-function actionError(error: unknown, missing = "المتجر غير موجود."): OperationResult {
+async function actionError(error: unknown, missing = "المتجر غير موجود."): Promise<OperationResult> {
   if (error instanceof LaravelError) {
-    if (error.status === 401) redirect("/login");
+    if (error.status === 401) await expireSession(ownerCookie);
     if (error.status === 403) return { error: "هالإجراء للسوبر أدمن فقط." };
     if (error.status === 404) return { error: missing };
     if (error.status === 422) {
@@ -66,13 +67,13 @@ export async function renameOwnerStore(storeId: number, _: OperationResult, form
 export async function updateOwnerProfile(_: OperationResult, form: FormData): Promise<OperationResult> {
   const { token } = await ownerSession();
   const body: Record<string, string> = {};
-  for (const key of ["f_name", "l_name", "email", "phone", "password", "password_confirmation"]) {
-    const entered = value(form, key);
-    const input = key.startsWith("password") ? entered : entered.trim();
-    if (input !== "") body[key] = input;
-  }
   try {
-    await laravel("userme", { token, method: "PUT", body });
+    const profile = await laravel<Record<string, unknown>>("userme", { token });
+    for (const key of ["f_name", "l_name", "email", "phone"]) {
+      const input = value(form, key).trim();
+      if (input !== "" && input !== profile[key]) body[key] = input;
+    }
+    if (Object.keys(body).length) await laravel("userme", { token, method: "PUT", body });
   } catch (error) {
     return actionError(error, "الحساب غير موجود.");
   }

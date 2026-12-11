@@ -118,3 +118,5 @@ body { font-family: "Noto Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif; }
   .shop-cart-item { gap: 6px; }
   .shop-cart-photo { flex-basis: 39px; width: 39px; height: 39px; }
 }
+.cart-item-controls { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.cart-item-controls input { max-inline-size: 5rem; }

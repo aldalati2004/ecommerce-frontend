@@ -1,5 +1,6 @@
 "use server";
 
+import { expireSession } from "@/features/auth/session-expired";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -21,9 +22,9 @@ export async function managerLogout() {
   redirect("/login");
 }
 
-function actionError(error: unknown): PanelResult {
+async function actionError(error: unknown): Promise<PanelResult> {
   if (error instanceof LaravelError) {
-    if (error.status === 401) redirect("/login");
+    if (error.status === 401) await expireSession(managerCookie);
     if (error.status === 403) return { error: "صلاحيات الحساب ما بتسمح بهالإجراء." };
     if (error.status === 404) return { error: "السجل غير موجود بهالفرع." };
     if (error.status === 422) {

@@ -1,3 +1,4 @@
+import { expireSession } from "@/features/auth/session-expired";
 import { Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -6,6 +7,7 @@ import { notFound, redirect } from "next/navigation";
 import type { SearchParams } from "@/features/catalog/catalog";
 import { customerCookie } from "@/features/auth/session";
 import { getCart } from "@/features/cart/api";
+import { CartControls, ClearCart } from "@/features/cart/cart-controls";
 import { checkoutCopy } from "@/features/checkout/copy";
 import { displayCurrencyCode, isSlug, shopHref } from "@/features/store-context/navigation";
 import { displayQuantity, latinDigits } from "@/shared/i18n/locale";
@@ -31,7 +33,7 @@ async function CartContent({ params, searchParams }: Props) {
   try {
     cart = await getCart(scope, token);
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 401) redirect("/login");
+    if (error instanceof LaravelError && error.status === 401) await expireSession(customerCookie, shopHref(storeSlug, branch, "/cart", displayCurrency));
     if (error instanceof LaravelError && error.status === 404) notFound();
   }
 
@@ -62,11 +64,15 @@ async function CartContent({ params, searchParams }: Props) {
                 </div>
                 <p>{common.quantity} <span>{displayQuantity(item.quantity, locale)}</span></p>
                 <strong><bdi dir="ltr">{latinDigits(item.line_total.formatted)}</bdi></strong>
+                <CartControls key={item.quantity + ":" + item.max_quantity} scope={scope} id={item.id} variantId={item.variant?.id ?? null}
+                  quantity={item.quantity} max={item.max_quantity} locale={locale} />
+                {item.issues?.map((issue) => <p key={issue.code} className="notice error">{issue.message}</p>)}
               </article>
             );})}
             <div className="cart-total"><span>{copy.total}</span><strong><bdi dir="ltr">{latinDigits(cart.summary.total.formatted)}</bdi></strong></div>
             <div className="cart-checkout">
-              <Link className="button primary" href={shopHref(storeSlug, branch, "/checkout")}>{purchase.title}</Link>
+              <ClearCart scope={scope} locale={locale} />
+              <Link className="button primary" href={shopHref(storeSlug, branch, "/checkout", displayCurrency)}>{purchase.title}</Link>
             </div>
           </div>
         ) : <p className="empty">{copy.empty}</p> : <p className="empty" role="alert">{copy.loadFailed}</p>}

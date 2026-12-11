@@ -1,10 +1,13 @@
 "use server";
 
+import { expireSession } from "@/features/auth/session-expired";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { customerCookie } from "@/features/auth/session";
 import { isSlug, shopHref } from "@/features/store-context/navigation";
 import { laravel, LaravelError, type ShopScope } from "@/shared/api/laravel";
+import { isRecord } from "@/shared/api/http-error";
+import { isCheckoutAmount } from "./decimal";
 import { getShopLocale } from "@/shared/i18n/current-locale";
 import { checkoutCopy } from "./copy";
 import { checkoutPaymentCode, type CheckoutState, type CurrencyOption, type PaymentMethod, type Quote } from "./types";
@@ -21,8 +24,8 @@ function readText(form: FormData, key: string) {
   return typeof field === "string" ? field.trim() : "";
 }
 
-function handleAuth(error: unknown) {
-  if (error instanceof LaravelError && error.status === 401) redirect("/login");
+async function handleAuth(error: unknown) {
+  if (error instanceof LaravelError && error.status === 401) await expireSession(customerCookie);
 }
 
 export async function saveCheckoutAddress(scope: ShopScope, _: { error?: string }, form: FormData): Promise<{ error?: string }> {
@@ -38,7 +41,7 @@ export async function saveCheckoutAddress(scope: ShopScope, _: { error?: string 
   try {
     await laravel("addressuser", { scope, token, body });
   } catch (error) {
-    handleAuth(error);
+    await handleAuth(error);
     return { error: copy.addressError };
   }
   const selection = new URLSearchParams();
@@ -53,7 +56,10 @@ export async function saveCheckoutAddress(scope: ShopScope, _: { error?: string 
 
 export async function checkoutAction(scope: ShopScope, previous: CheckoutState, form: FormData): Promise<CheckoutState> {
   const token = await customerToken(scope);
-  const copy = checkoutCopy(await getShopLocale());
+  const locale = await getShopLocale();
+  const copy = checkoutCopy(locale);
+  const limited = (error: unknown) => error instanceof LaravelError && error.status === 429
+    ? { error: locale === "ar" ? "انتظر قبل المحاولة مجدداً." : "Wait before trying again.", retryAt: error.retryAt } : null;
   const addressId = Number(readText(form, "address_id"));
   const shippingId = Number(readText(form, "shipping_method_id"));
   const paymentId = Number(readText(form, "payment_method_id"));
@@ -70,8 +76,8 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
   try {
     method = await laravel<PaymentMethod>("paymeth/" + paymentId, { scope, token });
   } catch (error) {
-    handleAuth(error);
-    return { error: copy.paymentError };
+    await handleAuth(error);
+    return limited(error) ?? { error: copy.paymentError };
   }
   const code = checkoutPaymentCode(method);
   if (!code || (code === "cash" && currency !== "USD")) return { error: copy.paymentError };
@@ -80,7 +86,9 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
   if (intent === "review") {
     try {
       const [quote, supported] = await Promise.all([
-        laravel<Quote>("checkout/quote?shipping_method_id=" + shippingId, options),
+        laravel<Quote>("checkout/quote?shipping_method_id=" + shippingId, {
+          ...options, validate: (value) => isRecord(value) && isCheckoutAmount(value.total) && isCheckoutAmount(value.shipping),
+        }),
         code === "sham_cash"
           ? laravel<{ data: CurrencyOption[] }>("sham-cash/currencies", options)
           : undefined,
@@ -90,19 +98,22 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
       }
       return { reviewed: { quote, addressId, shippingId, paymentId, currency } };
     } catch (error) {
-      handleAuth(error);
-      return { error: copy.quoteError };
+      await handleAuth(error);
+      return limited(error) ?? { error: copy.quoteError };
     }
   }
 
   const reviewed = previous.reviewed;
-  if (!reviewed || reviewed.addressId !== addressId || reviewed.shippingId !== shippingId || reviewed.paymentId !== paymentId || reviewed.currency !== currency) {
+  if (previous.outcomeUnknown || !reviewed || reviewed.addressId !== addressId || reviewed.shippingId !== shippingId
+    || reviewed.paymentId !== paymentId || reviewed.currency !== currency
+    || reviewed.quote?.currency_code !== currency || !isCheckoutAmount(reviewed.quote.total)) {
     return { error: copy.totalChanged };
   }
   let orderId: number;
   try {
     const result = await laravel<{ order: { id: number } }>("saleOrder", {
       ...options,
+      validate: (value) => isRecord(value) && isRecord(value.order) && Number.isSafeInteger(value.order.id) && Number(value.order.id) > 0,
       body: {
         address_id: addressId,
         shipping_method_id: shippingId,
@@ -113,7 +124,7 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
     });
     orderId = result.order.id;
   } catch (error) {
-    handleAuth(error);
+    await handleAuth(error);
     if (error instanceof LaravelError && error.status === 422) {
       const fields = error.payload.errors ?? {};
       if (fields.expected_total || fields.expected_currency) return { error: copy.totalChanged };
@@ -121,9 +132,9 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
       if (fields.cart || fields.items) return { error: copy.stockError };
       if (fields.address_id || fields.shipping_method_id) return { error: copy.optionsError };
     }
-    return { error: copy.checkoutError };
+    return limited(error) ?? { error: copy.checkoutError, outcomeUnknown: error instanceof LaravelError && (error.status === 0 || error.status >= 500) };
   }
-  redirect(shopHref(scope.store, scope.branch, "/orders/" + orderId));
+  redirect(shopHref(scope.store, scope.branch, "/orders/" + orderId, new URLSearchParams({ currency })));
 }
 
 export async function sendTransferReference(scope: ShopScope, orderId: number, _: { error?: string }, form: FormData): Promise<{ error?: string }> {
@@ -137,7 +148,7 @@ export async function sendTransferReference(scope: ShopScope, orderId: number, _
       scope, token, body: { transfer_reference: reference },
     });
   } catch (error) {
-    handleAuth(error);
+    await handleAuth(error);
     if (error instanceof LaravelError && error.status === 404) notFound();
     return { error: copy.referenceError };
   }

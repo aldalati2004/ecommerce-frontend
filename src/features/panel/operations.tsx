@@ -2,6 +2,9 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { laravel, LaravelError, productImageUrl } from "@/shared/api/laravel";
+import { panelSessionCookie } from "@/features/auth/session";
+import { expireSession } from "@/features/auth/session-expired";
+import { LanguageSelect } from "@/shared/layout/language-select";
 import { ThemeSwitch } from "@/shared/layout/theme-switch";
 import { ShopLoading } from "@/shared/layout/shop-loading";
 import { displayQuantity, type ShopLocale } from "@/shared/i18n/locale";
@@ -145,7 +148,7 @@ async function Details({ context, module, moduleKey, row, id, historyPage, histo
   context: OperationsContext; module: Module; moduleKey: string; row: Row; id: number; historyPage: number; historyHref: (page: number) => string;
   activeAction: unknown; listHref: string;
 }) {
-  const detail = fieldsFor(moduleKey, row, module.columns ?? []);
+  const detail = fieldsFor(moduleKey, row, module.columns ?? [], context.area);
   const { locale } = context;
   const t = panelTranslator(locale);
   const rowActions = Object.entries(module.actions ?? {}).filter(([key, operation]) => operation.record && allowed(context, operation) && !key.startsWith("return-"));
@@ -195,12 +198,15 @@ async function Details({ context, module, moduleKey, row, id, historyPage, histo
           : key === "remove" && moduleKey === "team"
             ? `${t("أؤكد فك تعيين")} «${name}» ${t("من متجر")} «${context.store.name}». ${t("سيبقى حساب الموظف موجوداً.")}`
             : undefined;
-        return view && <ActionPanel key={key} context={context} moduleKey={moduleKey} actionKey={key}
-          operation={view.operation} id={id} defaults={view.defaults} expanded={activeAction === key}
+        const operationView = view && key === "update" && moduleKey === "users" && id === context.user.id
+          ? { ...view.operation, fields: view.operation.fields?.filter(({ type }) => type !== "password") } : view?.operation;
+        return view && operationView && <ActionPanel key={key} context={context} moduleKey={moduleKey} actionKey={key}
+          operation={operationView} id={id} defaults={view.defaults} expanded={activeAction === key}
           cancelHref={context.area === "owner" && key === activeAction ? listHref + "#operation-row-" + id : undefined}
           returnHref={listHref} confirmation={confirmation} />;
       })}
     </section>
+    {moduleKey === "carts" && !rowArray(row.cartitems).length && <p className="panel-card">{t("السلة فارغة")}</p>}
     {groups.filter(({ rows }) => rows.length > 0).map(({ title, rows, columns }) => <RecordTable key={title} title={title} rows={rows} columns={columns} moduleKey={moduleKey} locale={locale} />)}
     {returns.map((item) => <section className="panel-card" key={String(item.id)}>
       <h2>{t("مرتجع")} <bdi>#{String(item.id)}</bdi></h2>
@@ -574,16 +580,16 @@ async function Dashboard({ area, searchParams }: Props) {
     <button className="button secondary">{t("فتح القسم")}</button>
   </form>;
 
-  return <div className="panel-shell">
+  return <div className="panel-shell" lang={locale} dir={locale === "ar" ? "rtl" : "ltr"}>
     <aside className="panel-sidebar operations-sidebar">
-      <header className="panel-brand"><div><strong>{context.label}</strong><p>{context.store.name}</p></div></header>
-      <nav className="panel-nav" aria-label="وحدات الإدارة">
+      <header className="panel-brand"><div><strong>{t(context.label)}</strong><p>{context.store.name}</p></div></header>
+      <nav className="panel-nav" aria-label={t("وحدات الإدارة")}>
         {moduleLinks}
       </nav>
       {mobileNavigation}
       <footer className="panel-profile">
         <strong>{context.user.f_name} {context.user.l_name}</strong>
-        <form action={staffLogout}><button className="button secondary">تسجيل الخروج</button></form>
+        <form action={staffLogout}><button className="button secondary">{t("تسجيل الخروج")}</button></form>
       </footer>
     </aside>
     <main className="panel-main">
@@ -596,7 +602,8 @@ async function Dashboard({ area, searchParams }: Props) {
               {context.store.branches.map(({ slug, name }) => <option key={slug} value={slug}>{name}</option>)}</select></label>
             <button className="button secondary">{t("عرض الفرع")}</button>
           </form>}
-          <ThemeSwitch locale="ar" />
+          <LanguageSelect locale={locale} />
+          <ThemeSwitch locale={locale} />
         </div>
       </header>
       <div className="panel-body">{contents}</div>
@@ -609,7 +616,7 @@ async function ProtectedUnit(props: Parameters<typeof Unit>[0]) {
     return await Unit(props);
   } catch (error) {
     if (!(error instanceof LaravelError)) throw error;
-    if (error.status === 401) redirect("/login");
+    if (error.status === 401) await expireSession(panelSessionCookie[props.context.area]);
     if (error.status === 404 && props.input.record === undefined) notFound();
     const message = error.status === 403 ? "ما عندك صلاحية الوصول لهالبيانات." : error.status === 404
       ? "السجل غير موجود بهالسياق أو انحذف." : "تعذّر تحميل البيانات. تأكّد من الفلاتر أو حدّث الصفحة.";

@@ -38,6 +38,8 @@ const copy = {
     cashPending: "الدفع كاش بانتظار التحصيل. الفاتورة بتظهر بعد تأكيد الدفع.",
     reviewing: "استلمنا رقم الحوالة. الفاتورة بتظهر بعد مطابقة المبلغ والعملة.",
     invoice: "الفاتورة", invoiceNumber: "رقم الفاتورة", issued: "تاريخ الإصدار", items: "المنتجات",
+    unitPrice: "سعر القطعة", lineSubtotal: "المجموع الفرعي للصنف",
+    lineRounding: "المجموع الفرعي لكل صنف محسوب من سعر القطعة المحفوظ. قد يؤثر تقريب تحويل العملة على الإجمالي النهائي.",
   },
   en: {
     title: "Checkout", back: "Back to cart", orders: "My orders", delivery: "Delivery", address: "Delivery address",
@@ -75,6 +77,8 @@ const copy = {
     cashPending: "Cash payment is pending. Your invoice will appear once the payment is confirmed.",
     reviewing: "We received your transfer reference. Your invoice will appear once the amount and currency are verified.",
     invoice: "Invoice", invoiceNumber: "Invoice number", issued: "Issued on", items: "Items",
+    unitPrice: "Unit price", lineSubtotal: "Line subtotal",
+    lineRounding: "Line subtotals use the saved unit prices. Currency rounding may affect the final total.",
   },
 };
 

@@ -1,3 +1,4 @@
+import { expireSession } from "@/features/auth/session-expired";
 import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -19,7 +20,7 @@ export async function ownerSession() {
     const owner = await laravel<{ user: Manager["user"]; role: "super_admin"; visa_sandbox?: boolean }>("admin/owner-session", { token });
     return { token, owner };
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 401) redirect("/login");
+    if (error instanceof LaravelError && error.status === 401) await expireSession(ownerCookie);
     if (error instanceof LaravelError && error.status === 403) redirect("/login?denied=1");
     throw error;
   }

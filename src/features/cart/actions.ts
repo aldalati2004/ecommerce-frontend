@@ -2,12 +2,46 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { laravel, LaravelError } from "@/shared/api/laravel";
+import { revalidatePath } from "next/cache";
+import { laravel, LaravelError, type ShopScope } from "@/shared/api/laravel";
+import { expireSession, sessionLogin } from "@/features/auth/session-expired";
 import { getShopLocale } from "@/shared/i18n/current-locale";
 import { shopMessages } from "@/shared/i18n/messages";
 import { displayCurrencyCode, isSlug, shopHref } from "@/features/store-context/navigation";
 import { cookieOptions, customerCookie, pendingItemCookie, verificationEmailCookie, type CartSelection } from "@/features/auth/session";
 import { sendCartAddition } from "./api";
+import { cartRequest } from "./mutations";
+
+export type CartResult = { error?: string; saved?: boolean; retryAt?: number };
+
+export async function changeCart(scope: ShopScope, itemId: number, variantId: number | null, _: CartResult, form: FormData): Promise<CartResult> {
+  const locale = await getShopLocale();
+  const ar = locale === "ar";
+  const { cart } = shopMessages(locale);
+  if (!isSlug(scope.store) || !isSlug(scope.branch)) return { error: cart.loadFailed };
+  const destination = shopHref(scope.store, scope.branch, "/cart", new URLSearchParams({ currency: displayCurrencyCode(scope.currency) }));
+  const token = (await cookies()).get(customerCookie)?.value;
+  if (!token) redirect(sessionLogin(destination));
+  const intent = form.get("intent");
+  if (intent === "clear" && form.get("confirm") !== "yes") return { error: cart.loadFailed };
+  const request = cartRequest(String(intent), itemId, variantId, form.get("quantity"));
+  if (!request) return { error: cart.invalidQuantity };
+  try {
+    await laravel(request.path, { ...request, scope, token });
+  } catch (error) {
+    if (error instanceof LaravelError) {
+      if (error.status === 401) await expireSession(customerCookie, destination);
+      if ([404, 409, 422].includes(error.status)) revalidatePath(shopHref(scope.store), "layout");
+      if (error.status === 403) return { error: ar ? "لا يمكنك تعديل السلة بهذا النطاق." : "You cannot change this cart in the current scope." };
+      if (error.status === 429) return { error: ar ? "انتظر قبل المحاولة مجدداً." : "Wait before trying again.", retryAt: error.retryAt };
+      if ([404, 409, 422].includes(error.status)) return { error: error.payload.errors?.quantity?.[0]
+        ?? (error.status === 422 ? cart.stockChanged : ar ? "تغيّرت السلة. راجع العناصر الحالية." : "The cart changed. Review the current items.") };
+    }
+    return { error: ar ? "تعذّر تأكيد التعديل. راجع السلة قبل إعادة المحاولة." : "The update could not be confirmed. Check the cart before retrying." };
+  }
+  revalidatePath(shopHref(scope.store), "layout");
+  return { saved: true };
+}
 
 export async function addItem(_: string, form: FormData): Promise<string> {
   const { cart } = shopMessages(await getShopLocale());

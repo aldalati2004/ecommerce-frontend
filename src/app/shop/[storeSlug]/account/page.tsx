@@ -2,13 +2,17 @@ import { Suspense } from "react";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { AddressForm, ProfileForm } from "@/features/account/forms";
+import { AddressForm, ConfirmAccountAction, PasswordForm, ProfileForm } from "@/features/account/forms";
+import { closeCustomerAccount, removeAddress } from "@/features/account/actions";
+import { expireSession } from "@/features/auth/session-expired";
 import { accountCopy } from "@/features/account/copy";
 import { customerProfile, type AccountInvoice, type OrderSummary } from "@/features/account/data";
 import { AccountIcon, type AccountIconName } from "@/features/account/icons";
 import { accountHref, customerShopHref, type AccountView } from "@/features/account/navigation";
 import { RecentOrders } from "@/features/account/recent-orders";
 import { AccountRetry } from "@/features/account/retry";
+import { NotificationInbox, PaymentHistory, type NotificationPage, type PaymentEntry } from "@/features/account/ledger";
+import { isRecord } from "@/shared/api/http-error";
 import { customerCookie } from "@/features/auth/session";
 import type { SearchParams } from "@/features/catalog/catalog";
 import { checkoutCopy } from "@/features/checkout/copy";
@@ -49,6 +53,9 @@ function AddressList({ addresses, scope, locale }: { addresses: Address[] | null
             <summary>{copy.editAddress}</summary>
             <AddressForm scope={scope} locale={locale} address={address} />
           </details>
+          <ConfirmAccountAction locale={locale} action={removeAddress.bind(null, scope, address.id)}
+            label={locale === "ar" ? "حذف العنوان" : "Delete address"}
+            message={locale === "ar" ? "ينحذف العنوان من عناوينك المحفوظة." : "Remove this address from your saved addresses."} />
         </li>)}
       </ul> : <p className="muted">{copy.noAddresses}</p>}
       <details className="account-add-address">
@@ -68,7 +75,7 @@ function InvoiceList({ invoices, scope, locale }: { invoices: AccountInvoice[] |
         {invoices.map((invoice) => <li key={invoice.id}>
           <div><strong><bdi dir="ltr">{latinDigits(invoice.invoice_number)}</bdi></strong>
             {invoice.issued_at && <p className="muted">{displayDate(invoice.issued_at, locale)}</p>}</div>
-          <Link className="button secondary" href={customerShopHref(scope, "/orders/" + invoice.sale_order_id, { from: "invoices" }) + "#receipt-heading"}>{copy.invoiceView}</Link>
+          <Link className="button secondary" href={customerShopHref(scope, "/invoices/" + invoice.id)}>{copy.invoiceView}</Link>
         </li>)}
       </ul> : <p className="muted">{copy.noInvoices}</p>}
   </section>;
@@ -78,14 +85,20 @@ async function AccountContent({ params, searchParams }: Props) {
   const [{ storeSlug }, query, jar, locale] = await Promise.all([params, searchParams, cookies(), getShopLocale()]);
   const branch = query.branch ?? "main";
   if (!isSlug(storeSlug) || !isSlug(branch)) notFound();
-  const view: AccountView = query.view === "addresses" || query.view === "profile" || query.view === "invoices" ? query.view : "overview";
+  const view: AccountView = query.view === "addresses" || query.view === "profile" || query.view === "invoices"
+    || query.view === "payments" || query.view === "notifications" ? query.view : "overview";
   const scope = { store: storeSlug, branch, currency: displayCurrencyCode(query.currency) };
   const login = "/login?" + new URLSearchParams({ continue: accountHref(scope, view) });
   const token = jar.get(customerCookie)?.value;
   if (!token) redirect(login);
 
   const options = { scope, token };
-  const [{ profile, error }, addresses, orders, invoices, context] = await Promise.all([
+  const page = typeof query.page === "string" && /^[1-9]\d{0,6}$/.test(query.page) ? query.page : "1";
+  const recover = async (failure: unknown) => {
+    if (failure instanceof LaravelError && failure.status === 401) await expireSession(customerCookie, accountHref(scope, view));
+    return null;
+  };
+  const [{ profile, error }, addresses, orders, invoices, context, payments, notifications] = await Promise.all([
     customerProfile(token, scope.store, scope.branch, scope.currency)
       .then((profile) => ({ profile, error: null }), (error: unknown) => ({ profile: null, error })),
     view === "overview" || view === "addresses" ? laravel<{ address: Address[] }>("addressuser", options).then((value) => value.address).catch(() => null) : null,
@@ -94,19 +107,29 @@ async function AccountContent({ params, searchParams }: Props) {
     view === "overview" || view === "invoices" ? laravel<AccountInvoice[]>("invoices", options)
       .then((value) => value.toSorted((a, b) => (b.issued_at ?? "").localeCompare(a.issued_at ?? "") || b.id - a.id)).catch(() => null) : null,
     accountContext(scope).catch(() => null),
+    view === "payments" ? laravel<{ payment: PaymentEntry[] }>("paymentuser", {
+      ...options, validate: (value) => isRecord(value) && Array.isArray(value.payment),
+    }).then(({ payment }) => payment).catch(recover) : null,
+    view === "notifications" ? laravel<NotificationPage>("notifications?page=" + page, {
+      ...options, validate: (value) => isRecord(value) && Array.isArray(value.data) && Number.isSafeInteger(value.unread_count),
+    }).catch(recover) : null,
   ]);
   if (error instanceof LaravelError) {
-    if (error.status === 401 || error.status === 403) redirect(login);
+    if (error.status === 401) await expireSession(customerCookie, accountHref(scope, view));
     if (error.status === 404) notFound();
   }
   const fullName = profile ? [profile.f_name, profile.l_name].filter(Boolean).join(" ") : "";
   const initials = profile ? [profile.f_name, profile.l_name].filter(Boolean).map((name) => [...name.trim()][0]).join("").toLocaleUpperCase(locale) : "";
   const copy = accountCopy(locale);
+  const deletable = profile?.roles?.some(({ name }) => name === "user")
+    && !profile.roles.some(({ name }) => ["admin", "super_admin", "store_staff", "branch_manager", "branch_accountant"].includes(name));
   const sections: { key: AccountView | "orders"; name: string; href: string; icon: AccountIconName }[] = [
     { key: "overview", name: copy.overview, href: accountHref(scope), icon: "overview" },
     { key: "orders", name: copy.orders, href: customerShopHref(scope, "/orders"), icon: "orders" },
     { key: "addresses", name: copy.addresses, href: accountHref(scope, "addresses"), icon: "addresses" },
     { key: "invoices", name: copy.invoices, href: accountHref(scope, "invoices"), icon: "invoices" },
+    { key: "payments", name: locale === "ar" ? "المدفوعات" : "Payments", href: accountHref(scope, "payments"), icon: "invoices" },
+    { key: "notifications", name: locale === "ar" ? "الإشعارات" : "Notifications", href: accountHref(scope, "notifications"), icon: "overview" },
     { key: "profile", name: copy.profile, href: accountHref(scope, "profile"), icon: "profile" },
   ];
   const shortcuts = [
@@ -148,11 +171,23 @@ async function AccountContent({ params, searchParams }: Props) {
           </>}
           {view === "profile" && <section className="customer-account-card account-section" aria-labelledby="account-profile-title">
             <h2 id="account-profile-title">{copy.profile}</h2>
-            {profile ? <ProfileForm scope={scope} locale={locale} profile={profile} /> :
-              <p className="notice error" role="alert">{copy.profileError}</p>}
+            {profile ? <>
+              <ProfileForm key={JSON.stringify([profile.f_name, profile.l_name, profile.email, profile.phone])} scope={scope} locale={locale} profile={profile} />
+              <h3>{locale === "ar" ? "كلمة المرور" : "Password"}</h3>
+              <PasswordForm scope={scope} locale={locale} />
+              {deletable && <section className="account-danger">
+                <h3>{locale === "ar" ? "إغلاق الحساب" : "Close account"}</h3>
+                <ConfirmAccountAction locale={locale} action={closeCustomerAccount.bind(null, scope)}
+                  label={locale === "ar" ? "إغلاق حسابي" : "Close my account"}
+                  message={locale === "ar" ? "ينغلق الحساب وتتوقف إمكانية الدخول. يحتفظ المتجر بسجل الطلبات." : "Your account will be closed and sign-in will stop. The store retains order records."} />
+              </section>}
+            </> : <p className="notice error" role="alert">{error instanceof LaravelError && error.status === 403
+              ? (locale === "ar" ? "الحساب لا يستطيع الوصول ضمن هذا النطاق." : "This account cannot access this scope.") : copy.profileError}</p>}
           </section>}
           {view === "addresses" && <AddressList addresses={addresses} scope={scope} locale={locale} />}
           {view === "invoices" && <InvoiceList invoices={invoices} scope={scope} locale={locale} />}
+          {view === "payments" && <PaymentHistory data={payments} scope={scope} locale={locale} />}
+          {view === "notifications" && <NotificationInbox data={notifications} scope={scope} locale={locale} />}
         </div>
       </div>
     </main>

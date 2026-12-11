@@ -1,3 +1,4 @@
+import { expireSession } from "@/features/auth/session-expired";
 import { Suspense } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
@@ -49,7 +50,7 @@ async function CheckoutContent({ params, searchParams }: Props) {
   try {
     data = await checkoutData(scope, token);
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 401) redirect("/login");
+    if (error instanceof LaravelError && error.status === 401) await expireSession(customerCookie);
     if (error instanceof LaravelError && error.status === 404) notFound();
   }
   const known = (values: { id: number }[], candidate: unknown) =>
