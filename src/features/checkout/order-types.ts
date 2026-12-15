@@ -7,9 +7,11 @@ export type OrderItem = {
 };
 export type OrderReturn = {
   id: number; sale_order_item_id: number; quantity: number; reason: string; status: string;
+  refunded_at?: string | null;
   refund_amount: string | null; currency_code: string | null; refund_reference: string | null; review_note: string | null;
 };
 export type Shipment = {
+  out_for_delivery_at?: string | null;
   status: string; carrier: string | null; tracking_number: string | null; estimated_delivery_date: string | null;
 };
 
@@ -18,6 +20,8 @@ export type CustomerOrder = {
   shipping_cost_local: string | number | null; shipping_cost: string | number;
   sale_order_items: OrderItem[];
   payment: {
+    transfer_reference?: string | null; merchant_reference?: string | null;
+    amount?: string | number | null; currency_code?: string | null;
     status: string; payment_method_name: string | null; payment_method_code: string | null; payment_method: PaymentMethod | null;
   } | null;
   invoice: Invoice | null;
@@ -31,10 +35,11 @@ export type CustomerOrder = {
 };
 
 export type ShamCashState = {
+  order_id: number; merchant_reference: string | null;
   amount: string; currency_code: string; qr_image_url: string | null; transfer_reference: string | null;
   verification_status: string; order_status: string; invoice: Invoice | null;
   review: {
-    required_amount: string; required_currency: string; received_amount: string; received_currency: string;
+    reason: string; required_amount: string; required_currency: string; received_amount: string; received_currency: string;
     shortfall: string | null; message: string;
   } | null;
 };

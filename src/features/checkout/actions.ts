@@ -3,10 +3,17 @@
 import { expireSession } from "@/features/auth/session-expired";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { saveAddress, type AccountState } from "@/features/account/actions";
+import { getCart } from "@/features/cart/api";
+import { canProceed, cartSnapshot } from "@/features/cart/state";
 import { customerCookie } from "@/features/auth/session";
 import { isSlug, shopHref } from "@/features/store-context/navigation";
-import { laravel, LaravelError, type ShopScope } from "@/shared/api/laravel";
+import { laravel, LaravelError, productImageUrl, type ShopScope } from "@/shared/api/laravel";
 import { isRecord } from "@/shared/api/http-error";
+import type { CustomerOrder, ShamCashState } from "./order-types";
+import { paymentRevision, referenceAllowed } from "./payment-state";
+import { customerShopHref } from "@/features/account/navigation";
+import { missingCashAmount } from "./order-eligibility";
 import { isCheckoutAmount } from "./decimal";
 import { getShopLocale } from "@/shared/i18n/current-locale";
 import { checkoutCopy } from "./copy";
@@ -28,23 +35,11 @@ async function handleAuth(error: unknown) {
   if (error instanceof LaravelError && error.status === 401) await expireSession(customerCookie);
 }
 
-export async function saveCheckoutAddress(scope: ShopScope, _: { error?: string }, form: FormData): Promise<{ error?: string }> {
-  const token = await customerToken(scope);
-  const copy = checkoutCopy(await getShopLocale());
-  const body = {
-    address_line: readText(form, "address_line"),
-    city: readText(form, "city"),
-    country: readText(form, "country"),
-    postal_code: readText(form, "postal_code"),
-  };
-  if (Object.values(body).some((field) => !field || field.length > 255)) return { error: copy.fillAddress };
-  try {
-    await laravel("addressuser", { scope, token, body });
-  } catch (error) {
-    await handleAuth(error);
-    return { error: copy.addressError };
-  }
-  const selection = new URLSearchParams();
+export async function saveCheckoutAddress(scope: ShopScope, id: number | null, previous: AccountState, form: FormData) {
+  const result = await saveAddress(scope, id, previous, form);
+  if (!result.saved) return result;
+  const selection = new URLSearchParams({ saved: "1" });
+  if (id) selection.set("address", String(id));
   for (const key of ["shipping", "payment"]) {
     const item = readText(form, key);
     if (/^[1-9]\d{0,14}$/.test(item)) selection.set(key, item);
@@ -82,6 +77,17 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
   const code = checkoutPaymentCode(method);
   if (!code || (code === "cash" && currency !== "USD")) return { error: copy.paymentError };
   const options = { scope, token, currency };
+  // Quote and line amounts must use the same currency. Never convert a cart in the browser.
+  let cart;
+  try {
+    cart = await getCart({ ...scope, currency }, token);
+  } catch (error) {
+    await handleAuth(error);
+    return limited(error) ?? { error: copy.loadError };
+  }
+  if (!canProceed(cart)) return { error: copy.stockError };
+  if (cart.currency !== currency) return { error: copy.paymentError };
+  const snapshot = cartSnapshot(cart);
 
   if (intent === "review") {
     try {
@@ -96,7 +102,10 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
       if (quote.currency_code !== currency || (supported && !supported.data.some((item) => item.code === currency))) {
         return { error: copy.paymentError };
       }
-      return { reviewed: { quote, addressId, shippingId, paymentId, currency } };
+      const items = cart.items.map(item => ({
+        ...item, product: item.product && { ...item.product, image_url: productImageUrl(item.product.image_url) },
+      }));
+      return { reviewed: { quote, addressId, shippingId, paymentId, currency, snapshot, items, quantity: cart.total_quantity } };
     } catch (error) {
       await handleAuth(error);
       return limited(error) ?? { error: copy.quoteError };
@@ -104,7 +113,7 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
   }
 
   const reviewed = previous.reviewed;
-  if (previous.outcomeUnknown || !reviewed || reviewed.addressId !== addressId || reviewed.shippingId !== shippingId
+  if (previous.outcomeUnknown || !reviewed || reviewed.snapshot !== snapshot || reviewed.addressId !== addressId || reviewed.shippingId !== shippingId
     || reviewed.paymentId !== paymentId || reviewed.currency !== currency
     || reviewed.quote?.currency_code !== currency || !isCheckoutAmount(reviewed.quote.total)) {
     return { error: copy.totalChanged };
@@ -137,20 +146,82 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
   redirect(shopHref(scope.store, scope.branch, "/orders/" + orderId, new URLSearchParams({ currency })));
 }
 
-export async function sendTransferReference(scope: ShopScope, orderId: number, _: { error?: string }, form: FormData): Promise<{ error?: string }> {
+export async function readPaymentRevision(scope: ShopScope, orderId: number, sham: boolean) {
   const token = await customerToken(scope);
   if (!Number.isSafeInteger(orderId) || orderId < 1) notFound();
-  const copy = checkoutCopy(await getShopLocale());
-  const reference = readText(form, "transfer_reference");
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(reference)) return { error: copy.referenceFormat };
+  const path = "my-orders/" + orderId;
   try {
-    await laravel("my-orders/" + orderId + "/sham-cash/reference", {
-      scope, token, body: { transfer_reference: reference },
-    });
+    return sham
+      ? paymentRevision(null, await laravel<ShamCashState>(path + "/sham-cash", { scope, token }))
+      : paymentRevision(await laravel<CustomerOrder>(path, { scope, token }), null);
   } catch (error) {
     await handleAuth(error);
-    if (error instanceof LaravelError && error.status === 404) notFound();
-    return { error: copy.referenceError };
+    return null;
   }
-  redirect(shopHref(scope.store, scope.branch, "/orders/" + orderId));
+}
+
+type ReferenceResult = { error?: string; uncertain?: boolean; retryAt?: number };
+
+export async function sendTransferReference(scope: ShopScope, orderId: number, previousReference: string | null,
+  _: ReferenceResult, form: FormData): Promise<ReferenceResult> {
+  const token = await customerToken(scope);
+  if (!Number.isSafeInteger(orderId) || orderId < 1) notFound();
+  const locale = await getShopLocale();
+  const ar = locale === "ar";
+  const copy = checkoutCopy(locale);
+  const value = readText(form, "transfer_reference");
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(value)) return { error: copy.referenceFormat };
+  const reference = value.toUpperCase();
+  const path = "my-orders/" + orderId + "/sham-cash";
+  try {
+    // Don't overwrite a reference changed in another tab or retry a write with an unknown outcome.
+    const current = await laravel<ShamCashState>(path, { scope, token });
+    if (current.transfer_reference === previousReference && referenceAllowed(current)) {
+      if (current.transfer_reference === reference) {
+        return { error: ar ? "أرسلت رقم الحوالة هذا من قبل." : "This reference has already been submitted." };
+      }
+      await laravel(path + "/reference", { scope, token, body: { transfer_reference: reference } });
+    }
+  } catch (error) {
+    await handleAuth(error);
+    if (error instanceof LaravelError) {
+      if (error.status === 404) notFound();
+      if (error.status === 429) return { error: ar ? "انتظر قبل المحاولة مجدداً." : "Wait before retrying.", retryAt: error.retryAt };
+      if (error.status === 422) {
+        const message = error.payload.errors?.transfer_reference?.[0];
+        if (message?.includes("already linked")) return {
+          error: ar ? "رقم الحوالة مرتبط بطلب آخر." : "This reference belongs to another order.",
+        };
+        return { error: copy.referenceError };
+      }
+    }
+    return { uncertain: true, error: ar ? "تعذّر تأكيد الإرسال. أعد تحميل الصفحة للتحقق من الحالة قبل المحاولة مجدداً."
+      : "Submission could not be confirmed. Reload to check the status before retrying." };
+  }
+  redirect(customerShopHref(scope, "/orders/" + orderId));
+}
+
+export async function chooseCashForOrder(scope: ShopScope, orderId: number, methodId: number, expected: string,
+  _: AccountState, form: FormData): Promise<AccountState> {
+  if (form.get("confirm") !== "yes") return {};
+  if (![orderId, methodId].every(id => Number.isSafeInteger(id) && id > 0)) notFound();
+  const token = await customerToken(scope);
+  const ar = (await getShopLocale()) === "ar";
+  const options = { token, scope };
+  try {
+    const [order, method] = await Promise.all([
+      laravel<CustomerOrder>("my-orders/" + orderId, options),
+      laravel<PaymentMethod>("paymeth/" + methodId, options),
+    ]);
+    const amount = missingCashAmount(order);
+    if (amount && amount === expected && checkoutPaymentCode(method) === "cash") {
+      // Laravel records a pending payment at the saved order amount. It does not collect it.
+      await laravel("paymentuser", { ...options, body: { sale_order_id: order.id, payment_method_id: method.id, amount } });
+    }
+  } catch (error) {
+    await handleAuth(error);
+    return { error: ar ? "تعذّر تأكيد اختيار النقد. أعد تحميل الطلب للتحقق من حالته."
+      : "Cash selection could not be confirmed. Reload the order to check its status." };
+  }
+  redirect(customerShopHref(scope, "/orders/" + orderId));
 }

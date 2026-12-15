@@ -77,3 +77,33 @@ test("injected checkout timeout does not retry an order that Laravel already cre
   const orders = await request.get(api + "/my-orders", { headers });
   expect((await orders.json()).length).toBe(beforeCount + 1);
 });
+
+test("payment status and history recover from outages without claiming success or an empty ledger", async ({ page, request }) => {
+  await credentials(page);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/shop/);
+  const customer = JSON.parse(execFileSync(process.env.E2E_PHP_BIN ?? "php", [
+    path.resolve("tests/fixtures/laravel.php"), "token", "customer@frontend-fixture.test",
+  ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 }));
+  const headers = { ...scope, Authorization: "Bearer " + customer };
+  const cart = await request.get(api + "/Cartuser", { headers });
+  if ((await cart.json()).data.total_quantity > 0) await request.delete(api + "/Cartuser", { headers });
+  const add = await request.post(api + "/Cartuser", { headers, data: { product_variant_id: fixture.variant, quantity: 1 } });
+  expect([200, 201]).toContain(add.status());
+  const order = await request.post(api + "/sham-cash/checkout", { headers,
+    data: { address_id: fixture.address, shipping_method_id: fixture.shipping } });
+  expect(order.status()).toBe(200);
+  const id = (await order.json()).order.id;
+  await page.goto(shop + "/orders/" + id + "?branch=main");
+  await expect(page.locator("[data-payment-status]")).toHaveText("Awaiting payment");
+  await request.post(fixtureControl + "?mode=payment-outage");
+  await page.getByRole("button", { name: "Refresh payment status" }).click();
+  await expect(page.getByText(/Update failed/)).toBeVisible();
+  await expect(page.locator("[data-confirmed]")).toHaveText("0.00 USD");
+  await page.goto(shop + "/account?branch=main&view=payments");
+  await expect(page.getByText("Payments could not be loaded.")).toBeVisible();
+  await expect(page.getByText("No payments yet.")).toHaveCount(0);
+  await request.post(fixtureControl + "?mode=healthy");
+  await page.getByRole("button", { name: /Retry|Try again/ }).click();
+  await expect(page.getByRole("link", { name: "View order #" + id, exact: true })).toBeVisible();
+});

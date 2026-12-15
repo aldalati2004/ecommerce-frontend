@@ -1,0 +1,174 @@
+.discovery-box { position: relative; color: var(--ink); }
+.market .discovery-box:focus-within input:focus-visible { outline: none; }
+.discovery-box input[type="search"]::-webkit-search-cancel-button { display: none; }
+.discovery-clear { flex: none; border: 0; background: transparent; color: var(--muted); font-size: 1.35rem; padding: 0 13px; }
+.discovery-clear:hover { color: var(--link); }
+.discovery-suggestions {
+  position: absolute; z-index: 20; top: calc(100% + 8px); inset-inline: 0;
+  max-height: min(540px, 65dvh); overflow: auto; overscroll-behavior: contain;
+  box-shadow: 0 18px 45px #071b3340; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 14px; padding: 6px;
+}
+.discovery-suggestions [role="option"] {
+  display: flex; align-items: center; gap: 12px; padding: 9px; font-weight: 750; font-size: .88rem;
+  border-radius: 9px; cursor: pointer; overflow-wrap: anywhere;
+}
+.discovery-suggestions [role="option"]:hover, .discovery-suggestions [aria-selected="true"] { background: var(--soft); }
+.discovery-suggestions [aria-selected="true"] { box-shadow: inset 0 0 0 2px #1498b7; }
+.discovery-thumb { position: relative; flex: none; width: 50px; height: 50px; display: grid; place-items: center; overflow: hidden; border-radius: 8px; background: white; }
+.discovery-thumb .image-placeholder { transform: scale(.55); position: absolute; }
+.discovery-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.discovery-suggestions [role="option"] > span:nth-child(2) { flex: 1; min-width: 0; }
+.discovery-suggestions [role="option"] bdi { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.discovery-suggestions strong { flex: none; max-width: 32%; }
+.discovery-suggestions .market-stock { margin: 2px 0 0; font-size: .75rem; }
+.discovery-suggestions .discovery-all { justify-content: center; color: var(--link); padding: 12px; position: sticky; bottom: 0; background: var(--surface); }
+
+.discovery {
+  display: grid; gap: 22px 24px; align-items: start; grid-template-columns: 258px minmax(0, 1fr) auto;
+  grid-template-areas: "path path path" "title title sort" "side content content";
+  --selection: color-mix(in srgb, #31cae9 13%, var(--surface));
+}
+.discovery > * { min-width: 0; }
+.discovery-path, .discovery-title, .discovery-sort, .discovery-chips,
+.discovery-trigger, .discovery-pages, .discovery-actions, .discovery-empty > div {
+  display: flex; align-items: center; gap: 10px;
+}
+.discovery-path { grid-area: path; font-size: .83rem; font-weight: 600; color: var(--muted); }
+.discovery-path a:hover { text-decoration: underline; }
+.discovery-path [aria-current] { color: var(--ink); }
+.discovery-title { grid-area: title; align-items: baseline; flex-wrap: wrap; gap: 6px 18px; }
+.discovery-title h1 { font-size: clamp(1.45rem, 2vw, 1.95rem); font-weight: 820; line-height: 1.5; overflow-wrap: anywhere; }
+.discovery-title p { font-size: .94rem; color: var(--muted); white-space: nowrap; }
+.discovery-sort { grid-area: sort; justify-self: end; align-self: center; font-size: .86rem; font-weight: 650; }
+.discovery-sort > span { white-space: nowrap; color: var(--muted); }
+.discovery-sort select { width: auto; background: var(--surface); border-color: var(--line); padding-inline: 12px; border-radius: 10px; }
+.discovery-side { grid-area: side; }
+.discovery-side, .discovery-empty { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--lift); }
+.discovery-content { grid-area: content; }
+.market .discovery-content .product-grid, .discovery-loading .product-grid { display: grid; gap: var(--market-gap, 16px); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.discovery-content .market-card { padding: 11px; }
+.discovery-content .market-info h3 { font-size: .92rem; }
+.discovery-chips { margin-bottom: 18px; flex-wrap: wrap; gap: 9px; }
+.discovery-chips a {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 36px; border-radius: 20px; background: var(--selection);
+  border: 1px solid color-mix(in srgb, #18b6dc 40%, var(--line)); padding: 4px 13px;
+  font-size: .82rem; color: var(--ink); font-weight: 700; overflow-wrap: anywhere;
+}
+.discovery-chips a span { font-size: 1.15rem; line-height: 1; }
+.discovery-chips a:hover { border-color: var(--link); }
+.discovery-chips .text-link { border: 0; background: none; color: var(--link); }
+.discovery .discovery-trigger { display: none; grid-area: trigger; }
+.discovery .discovery-side h2, .discovery .discovery-drawer h2 {
+  display: flex; align-items: center; gap: 10px; font-size: 1.07rem; margin: 0;
+}
+.discovery-side h2 { padding: 16px 18px; }
+.discovery-side .discovery-actions {
+  position: sticky; bottom: 0; z-index: 1; background: var(--surface); border-radius: 0 0 16px 16px;
+  flex-direction: row; flex-wrap: wrap; gap: 6px; padding: 13px 16px; justify-content: center;
+}
+.discovery-side .discovery-actions .text-link { font-size: .81rem; padding-block: 2px; }
+.discovery-side input { scroll-margin-block: 165px 132px; }
+.discovery h2 svg, .discovery-trigger svg { color: var(--link); }
+.discovery-form { font-size: .88rem; }
+.discovery-fields details { padding: 14px 18px 16px; border-top: 1px solid var(--line); }
+.discovery-fields summary {
+  cursor: pointer; display: flex; gap: 6px; font-weight: 800; align-items: center;
+  padding-block: 2px; list-style: none; font-size: .93rem; min-height: 32px;
+}
+.discovery-fields summary::-webkit-details-marker { display: none; }
+.discovery-fields summary::after {
+  content: ""; flex: none; margin-inline-start: auto; width: 7px; height: 7px;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg);
+}
+.discovery-fields details[open] summary { margin-bottom: 9px; }
+.discovery-fields details[open] summary::after { transform: rotate(225deg); }
+.discovery-fields summary bdi { font-size: .76rem; color: var(--muted); }
+.discovery-fields .discovery-find { min-height: 38px; margin: 2px 0 8px; padding: 5px 10px; font-size: .84rem; border-color: var(--line); }
+.discovery-list { max-height: 216px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--field-line) transparent; }
+.discovery-fields label:not([hidden]) {
+  display: flex; gap: 10px; align-items: center; min-height: 36px; padding-inline: 5px; border-radius: 7px;
+  cursor: pointer; font-weight: 550; overflow-wrap: anywhere;
+}
+.discovery-fields label:has(input[type="checkbox"]:checked) { color: var(--link); background: var(--selection); font-weight: 750; }
+.discovery-fields label:has(input[type="checkbox"]):hover { background: var(--soft); }
+.discovery-fields input[type="checkbox"] {
+  padding: 0; margin: 0; flex: none; width: 17px; height: 17px; min-height: 0; cursor: pointer; accent-color: #087f9c;
+}
+.discovery-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.discovery-range label:not([hidden]) { padding: 0; flex-direction: column; align-items: stretch; gap: 4px; color: var(--muted); }
+.discovery-range input { min-height: 39px; padding: 6px 8px; }
+.discovery-fields [role="alert"] { color: var(--error-text); margin-top: 8px; font-size: .83rem; }
+.discovery-actions { padding: 17px; border-top: 1px solid var(--line); flex-direction: column; }
+.discovery-actions .primary, .discovery-empty .primary { color: #09293e; background: #57ddf4; min-height: 45px; font-weight: 800; }
+.discovery-actions .primary { width: 100%; }
+.discovery .primary:enabled:hover, .discovery-empty .primary:hover { background: #78e5f9; }
+.discovery-actions .text-link { border: 0; background: transparent; padding: 6px; }
+.discovery-pages { flex-wrap: wrap; margin: 26px 0 0; justify-content: center; }
+.discovery-pages a {
+  display: grid; place-items: center; min-width: 40px; min-height: 40px; padding-inline: 5px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-weight: 700;
+}
+.discovery-pages a:hover { border-color: var(--link); }
+.discovery-pages [aria-current] { background: #57ddf4; color: #102a43; border-color: #57ddf4; }
+.discovery-empty { display: grid; text-align: center; gap: 20px; padding: 64px 22px; justify-items: center; }
+.discovery-empty > svg { color: var(--link); }
+.discovery-empty > div { flex-wrap: wrap; justify-content: center; font-size: .86rem; gap: 16px; }
+.discovery .discovery-empty h2 { font-size: 1.22rem; }
+.discovery-loading { padding-block: 28px; display: grid; grid-template-columns: 258px minmax(0, 1fr); gap: 24px; }
+.market-main .discovery-loading { width: 100%; }
+.discovery-loading > div:first-of-type, .discovery-loading .product-grid div { min-height: 340px; background: var(--soft); border-radius: 15px; }
+@media (prefers-reduced-motion: no-preference) {
+  .discovery-loading .product-grid div { animation: discovery-pulse 1s ease-in-out infinite alternate; }
+  @keyframes discovery-pulse { to { opacity: .45; } }
+}
+@media (max-width: 1190px) {
+  .discovery { grid-template-columns: 230px minmax(0, 1fr) auto; gap: 18px; }
+  .market .discovery-content .product-grid, .discovery-loading .product-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (max-width: 920px) {
+  .discovery {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "path path" "title title" "trigger sort" "content content"; gap: 15px 12px;
+  }
+  .discovery-loading { grid-template-columns: minmax(0, 1fr); }
+  .discovery-loading > div:first-of-type, .discovery-side { display: none; }
+  .discovery .discovery-trigger { display: flex; width: 100%; gap: 8px; border-color: var(--line); border-radius: 10px; }
+  .discovery-trigger span { display: grid; place-items: center; min-width: 22px; height: 22px; background: var(--soft); border-radius: 14px; font-size: .8rem; }
+  .discovery-sort { width: 100%; }
+  .discovery-sort select { width: 100%; }
+  .discovery-sort > span { position: absolute; width: 1px; height: 1px; clip-path: inset(100%); overflow: hidden; }
+}
+html:has(.discovery-drawer[open]) { overflow: hidden; }
+.discovery-drawer {
+  margin: 0; margin-inline-end: auto; position: fixed; background: var(--surface); color: var(--ink);
+  width: min(410px, 94vw); height: 100dvh; max-height: none; border: none; padding: 0;
+}
+.discovery-drawer:dir(rtl) { margin-inline-start: 0; margin-inline-end: auto; }
+.discovery-drawer::backdrop { background: #071727a6; }
+.discovery-drawer[open], .discovery-drawer .discovery-form { display: flex; flex-direction: column; min-height: 0; }
+.discovery-drawer header { display: flex; padding: 13px 20px; justify-content: space-between; align-items: center; }
+.discovery-drawer header button { font-size: 1.6rem; width: 42px; height: 42px; background: var(--paper); color: var(--ink); border-radius: 10px; border: 1px solid var(--line); }
+.discovery-drawer .discovery-fields { overflow-y: auto; overscroll-behavior: contain; }
+.discovery-drawer .discovery-list { max-height: none; }
+.discovery-drawer .discovery-actions { flex: none; flex-direction: row; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+.discovery-drawer .discovery-actions .text-link { white-space: nowrap; }
+.discovery-drawer .discovery-fields label:not([hidden]) { min-height: 42px; }
+@media (max-width: 740px) {
+  .market .discovery-content .product-grid, .discovery-loading .product-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+  .discovery-content .market-card { padding: 8px; }
+  .discovery-content .market-info h3 { font-size: .82rem; }
+  .discovery-content .market-price { font-size: .95rem; }
+  .discovery-title { justify-content: space-between; }
+  .discovery-title h1 { font-size: 1.25rem; }
+  .discovery-title p { font-size: .84rem; }
+  .discovery-chips { gap: 6px; margin-bottom: 13px; }
+  .discovery-chips a { font-size: .77rem; padding-inline: 10px; }
+  .discovery-sort select, .discovery .discovery-trigger { font-size: .83rem; padding-inline: 8px; }
+  .discovery-pages { gap: 5px; }
+  .discovery-pages a { min-width: 34px; min-height: 37px; font-size: .83rem; }
+  .discovery-suggestions { position: absolute; padding: 4px; max-height: min(62dvh, 480px); }
+  .discovery-suggestions [role="option"] { gap: 8px; font-size: .79rem; padding: 8px; }
+  .discovery-thumb { width: 42px; height: 42px; }
+  .discovery-suggestions .market-stock { font-size: .68rem; }
+}

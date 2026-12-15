@@ -16,13 +16,17 @@ createServer(async (request, out) => {
   const url = new URL(request.url ?? "/", "http://127.0.0.1:8192");
   if (url.pathname === "/__fixture") {
     const requested = url.searchParams.get("mode");
-    if (request.method === "POST" && ["healthy", "read-outage", "checkout-timeout", "login-limited"].includes(requested)) {
+    if (request.method === "POST" && ["healthy", "payment-outage", "read-outage", "checkout-timeout", "login-limited"].includes(requested)) {
       mode = requested;
       checkoutAttempts = 0;
     }
     return json(out, 200, { mode, checkoutAttempts });
   }
   if (!url.pathname.startsWith("/api/")) return json(out, 404, {});
+  if (mode === "payment-outage" && request.method === "GET" &&
+    (url.pathname === "/api/paymentuser" || /^\/api\/my-orders\/\d+\/sham-cash$/.test(url.pathname))) {
+    return json(out, 503, { message: "Synthetic payment diagnostic" });
+  }
   if (mode === "read-outage" && request.method === "GET" && url.pathname === "/api/userme") {
     return json(out, 503, { message: "Synthetic internal diagnostic" });
   }

@@ -34,6 +34,7 @@ export async function staffSession() {
 }
 
 type Identity = {
+  branchManager?: boolean;
   token: string; user: Manager["user"]; label: string;
   stores: (Branch & { branches: Branch[] })[]; permissions: string[]; visaSandbox: boolean;
 };
@@ -49,7 +50,7 @@ async function operationIdentity(area: Area): Promise<Identity> {
     return { token, user: manager.user, label: "مدير المتجر", stores: [{ ...manager.store, branches: manager.branches }], permissions: manager.permissions, visaSandbox: !!manager.visa_sandbox };
   }
   const { staff, token } = await staffSession();
-  return { token, user: staff.user, label: staffLabels[staff.workspace], stores: [{ ...staff.store, branches: staff.branches }], permissions: staff.permissions, visaSandbox: false };
+  return { token, user: staff.user, label: staffLabels[staff.workspace], branchManager: staff.workspace === "branch-manager", stores: [{ ...staff.store, branches: staff.branches }], permissions: staff.permissions, visaSandbox: false };
 }
 
 export async function operationsContext(area: Area, requested: Partial<Scope>) {

@@ -1,0 +1,37 @@
+.guest-account > summary {
+  display:flex; align-items:center; gap:9px; line-height:1.4; font-size:.96rem;
+  min-height:46px; padding:4px 9px; border-radius:9px; color:var(--customer-header-text);
+}
+.guest-account > summary:hover,.guest-account[open] > summary { background:var(--customer-navy-raised); }
+.guest-account > summary > svg { color:var(--customer-sky); width:24px; height:24px; }
+.guest-account small { color:#c2dfed; font-size:.78rem; display:block; white-space:nowrap; }
+.guest-account strong { display:flex; align-items:center; gap:9px; }
+.guest-account .shop-popover-body {
+  display:grid; gap:7px; width:min(265px,calc(100vw - 30px)); padding:15px; text-align:center;
+  border-radius:14px; box-shadow:0 14px 36px #031a3436; font-size:.92rem;
+  max-height:min(65dvh,400px); overflow-y:auto; overscroll-behavior:contain;
+}
+.guest-account .button.primary {background:#60d9f6; color:#0d2942;}
+.guest-account .button.primary:hover {background:#89e5f9;}
+.guest-account .text-link { padding-block:8px; }
+.guest-header .guest-account .button { min-height:44px; }
+.guest-header :is(.customer-context,.language-select,.theme-switch) { min-height:38px; }
+.guest-header .customer-context summary { min-height:38px; }
+.guest-header .guest-account .shop-popover-body { color:var(--ink); }
+.guest-destinations { display:grid; text-align:start; border-top:1px solid var(--line); padding-top:7px; }
+.guest-destinations p { margin:4px 9px; font-size:.81rem; color:var(--muted); font-weight:600; }
+.guest-destinations svg { flex:none; width:19px; height:19px; color:var(--link); }
+.guest-destinations a { display:flex; align-items:center; gap:10px; min-height:42px; padding:9px 10px; border-radius:8px; }
+.guest-destinations a:hover,.guest-destinations a:focus-visible { background:var(--soft); color:var(--link); }
+.guest-header .guest-account .shop-popover-body a:focus-visible {outline-color:var(--focus)}
+@media(max-width:740px){
+  .guest-header .header-nav {position:relative;}
+  .guest-header .guest-account {position:static;}
+  .guest-account > summary {padding-inline:4px; gap:5px;}
+  .guest-account small {font-size:.7rem;}
+  .guest-header.shop-header-customer .header-brand .wordmark bdi {max-width:min(23vw,120px);}
+}
+@media(max-width:380px){
+  .guest-account > summary > svg {display:none}
+  .guest-header .wordmark {gap:5px}
+}

@@ -2,20 +2,26 @@ import { laravel, type ShopScope } from "@/shared/api/laravel";
 import { isRecord } from "@/shared/api/http-error";
 import type { CartSelection } from "@/features/auth/session";
 
-type Money = { formatted: string };
+export type CartMoney = { amount: string; currency: string; formatted: string };
+export type CartItem = Cart["items"][number];
 export type Cart = {
+  currency: string;
   total_quantity: number;
   items: Array<{
     id: number;
     quantity: number;
     max_quantity: number | null;
     product: { id: number; name: string; image_url: string | null } | null;
-    variant: { id: number; sku: string; options: { name: string | null; value: string }[] } | null;
+    variant: {
+      id: number; sku: string;
+      options: { name: string | null; value: string }[];
+      stock: { in_stock: boolean; low_stock: boolean };
+    } | null;
     issues: { code: string; message: string }[];
-    unit_price: Money;
-    line_total: Money;
+    unit_price: CartMoney;
+    line_total: CartMoney;
   }>;
-  summary: { total: Money };
+  summary: { subtotal: CartMoney; total: CartMoney; shipping: CartMoney | null; tax: CartMoney | null };
 };
 
 export async function getCart(scope: ShopScope, token: string) {

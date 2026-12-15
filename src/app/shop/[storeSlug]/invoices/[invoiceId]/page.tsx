@@ -13,7 +13,7 @@ import { displayCurrencyCode, isSlug } from "@/features/store-context/navigation
 import { laravel, LaravelError } from "@/shared/api/laravel";
 import { isRecord } from "@/shared/api/http-error";
 import { getShopLocale } from "@/shared/i18n/current-locale";
-import { ShopHeader } from "@/shared/layout/shop-header";
+import { AccountHeader } from "@/features/account/account-header";
 import { ShopLoading } from "@/shared/layout/shop-loading";
 
 type Props = { params: Promise<{ storeSlug: string; invoiceId: string }>; searchParams: Promise<SearchParams> };
@@ -42,7 +42,7 @@ async function InvoiceContent({ params, searchParams }: Props) {
     if (error instanceof LaravelError && error.status === 404 && !invoice) notFound();
   }
   return <>
-    <ShopHeader scope={scope} signedIn locale={locale} />
+    <AccountHeader scope={scope} locale={locale} />
     <main className="shell checkout-page" lang={locale} dir={locale === "ar" ? "rtl" : "ltr"}>
       <Link href={accountHref(scope, "invoices")} className="text-link">{locale === "ar" ? "العودة للفواتير" : "Back to invoices"}</Link>
       {invoice && <><h1>{copy.invoice} <bdi>{invoice.invoice_number}</bdi></h1>

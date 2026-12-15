@@ -14,3 +14,23 @@ for (const [width, locale, direction] of [[360, "ar", "rtl"], [768, "en", "ltr"]
     await expect(page.getByRole("button", { name: locale === "ar" ? "تسجيل الدخول" : "Sign in" })).toBeVisible();
   });
 }
+
+test("login preserves early browser autofill across hydration and password visibility changes", async ({ page }) => {
+  const address = "early-input@example.test";
+  await page.addInitScript(value => {
+    const observer = new MutationObserver(() => {
+      const email = document.querySelector<HTMLInputElement>('.auth-form input[name="email"]');
+      if (!email) return;
+      observer.disconnect();
+      email.value = value;
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  }, address);
+  await page.goto("/login");
+  const email = page.locator('.auth-form input[name="email"]');
+  await expect(email).toHaveValue(address);
+  await page.locator('.auth-form input[name="password"]').fill("test-only");
+  await page.locator(".access-eye").click();
+  await expect(page.locator('.auth-form input[name="password"]')).toHaveAttribute("type", "text");
+  await expect(email).toHaveValue(address);
+});

@@ -6,8 +6,9 @@ import type { ShopLocale } from "@/shared/i18n/locale";
 import { shopMessages } from "@/shared/i18n/messages";
 import { addItem } from "./actions";
 
-export function AddItemForm({ scope, variantId, available, locale, quantityPicker = true }: {
+export function AddItemForm({ scope, variantId, available, locale, productId, unitPrice, quantityPicker = true }: {
   scope: ShopScope; variantId: number; available: number; locale: ShopLocale; quantityPicker?: boolean;
+  productId?: number; unitPrice?: string;
 }) {
   const [error, submit, pending] = useActionState(addItem, "");
   const { common, cart } = shopMessages(locale);
@@ -15,6 +16,8 @@ export function AddItemForm({ scope, variantId, available, locale, quantityPicke
     <form action={submit} className={quantityPicker ? "add-form" : "add-form add-form-compact"}>
       <input type="hidden" name="store" value={scope.store} />
       <input type="hidden" name="branch" value={scope.branch} />
+      {productId && <input type="hidden" name="productId" value={productId} />}
+      {unitPrice && <input type="hidden" name="unitPrice" value={unitPrice} />}
       <input type="hidden" name="variantId" value={variantId} />
       <input type="hidden" name="currency" value={scope.currency ?? "USD"} />
       {quantityPicker ? <label>{common.quantity}<input type="number" name="quantity" inputMode="numeric"

@@ -1,3 +1,5 @@
+import type { CartItem } from "@/features/cart/api";
+
 export type CurrencyCode = "USD" | "SYP";
 export type Address = { id: number; address_line: string; city: string; country: string; postal_code: string };
 export type ShippingMethod = { id: number; name: string; estimated_days: number | null };
@@ -8,7 +10,7 @@ export type CheckoutState = {
   error?: string;
   retryAt?: number;
   outcomeUnknown?: boolean;
-  reviewed?: { quote: Quote; addressId: number; shippingId: number; paymentId: number; currency: CurrencyCode };
+  reviewed?: { quote: Quote; items: CartItem[]; quantity: number; snapshot: string; addressId: number; shippingId: number; paymentId: number; currency: CurrencyCode };
 };
 
 export type CheckoutSelection = { addressId: number; shippingId: number; paymentId: number; currency: CurrencyCode };

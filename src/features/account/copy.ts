@@ -3,6 +3,7 @@ import type { ShopLocale } from "@/shared/i18n/locale";
 const copy = {
   ar: {
     title: "حسابي", overview: "نظرة عامة على حسابي", profile: "بياناتي الشخصية", addresses: "عناويني", orders: "طلباتي", invoices: "فواتيري",
+    payments: "المدفوعات", notifications: "الإشعارات", shortcuts: "وصول سريع",
     welcome: "مرحباً", edit: "تعديل البيانات", recentOrders: "طلباتك الأخيرة", allOrders: "عرض كل الطلبات",
     orderDetails: "عرض التفاصيل", noOrders: "ما عندك طلبات بعد", browse: "تصفّح المنتجات",
     orderError: "تعذّر تحميل الطلبات", retry: "إعادة المحاولة", continueShopping: "متابعة التسوّق",
@@ -20,6 +21,7 @@ const copy = {
   },
   en: {
     title: "My account", overview: "Account overview", profile: "Personal information", addresses: "My addresses", orders: "My orders", invoices: "My invoices",
+    payments: "Payments", notifications: "Notifications", shortcuts: "Quick links",
     welcome: "Hello", edit: "Edit personal information", recentOrders: "Recent orders", allOrders: "View all orders",
     orderDetails: "View details", noOrders: "You have no orders yet", browse: "Browse products",
     orderError: "Couldn't load your orders", retry: "Try again", continueShopping: "Continue shopping",

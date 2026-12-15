@@ -8,9 +8,11 @@ import { expireSession, sessionLogin } from "@/features/auth/session-expired";
 import { getShopLocale } from "@/shared/i18n/current-locale";
 import { shopMessages } from "@/shared/i18n/messages";
 import { displayCurrencyCode, isSlug, shopHref } from "@/features/store-context/navigation";
-import { cookieOptions, customerCookie, pendingItemCookie, verificationEmailCookie, type CartSelection } from "@/features/auth/session";
-import { sendCartAddition } from "./api";
+import { requireCustomerForItem, customerCookie, pendingItemCookie, verificationEmailCookie, verificationCooldown, type CartSelection } from "@/features/auth/session";
+import { getCart, sendCartAddition } from "./api";
 import { cartRequest } from "./mutations";
+import { customerShopHref } from "@/features/account/navigation";
+import { canProceed, cartSnapshot } from "./state";
 
 export type CartResult = { error?: string; saved?: boolean; retryAt?: number };
 
@@ -43,6 +45,27 @@ export async function changeCart(scope: ShopScope, itemId: number, variantId: nu
   return { saved: true };
 }
 
+// Recheck stock and prices just before handing off to the existing checkout.
+export async function reviewCart(scope: ShopScope, snapshot: string): Promise<CartResult> {
+  const locale = await getShopLocale();
+  const { cart } = shopMessages(locale);
+  if (!isSlug(scope.store) || !isSlug(scope.branch)) return { error: cart.loadFailed };
+  const destination = customerShopHref(scope, "/cart");
+  const token = (await cookies()).get(customerCookie)?.value;
+  if (!token) redirect(sessionLogin(destination));
+  try {
+    const latest = await getCart(scope, token);
+    if (!canProceed(latest) || cartSnapshot(latest) !== snapshot) {
+      revalidatePath(shopHref(scope.store), "layout");
+      return { error: locale === "ar" ? "تغيّرت السلة. راجع الكميات والأسعار قبل المتابعة." : "Your cart changed. Review quantities and prices before continuing." };
+    }
+  } catch (error) {
+    if (error instanceof LaravelError && error.status === 401) return expireSession(customerCookie, destination);
+    return { error: cart.loadFailed, retryAt: error instanceof LaravelError ? error.retryAt : undefined };
+  }
+  redirect(customerShopHref(scope, "/checkout"));
+}
+
 export async function addItem(_: string, form: FormData): Promise<string> {
   const { cart } = shopMessages(await getShopLocale());
   const store = form.get("store");
@@ -73,8 +96,12 @@ export async function addItem(_: string, form: FormData): Promise<string> {
     if (signedIn) redirect(shopHref(store, branch, "/cart", new URLSearchParams({ status: "added", currency })));
   }
 
-  jar.set(pendingItemCookie, JSON.stringify(item), { ...cookieOptions, maxAge: 1800 });
-  redirect("/login");
+  const productId = Number(form.get("productId"));
+  const unitPrice = form.get("unitPrice");
+  if (!Number.isSafeInteger(productId) || productId < 1 || typeof unitPrice !== "string" || !unitPrice) {
+    redirect("/login?add=1");
+  }
+  return requireCustomerForItem({ store, branch, currency, productId, variantId, quantity, unitPrice });
 }
 
 export async function signOut(form: FormData) {
@@ -88,6 +115,7 @@ export async function endCustomerSession(form: FormData) {
   jar.delete(customerCookie);
   jar.delete(pendingItemCookie);
   jar.delete(verificationEmailCookie);
+  jar.delete(verificationCooldown);
   const store = form.get("store");
   const branch = form.get("branch");
   return isSlug(store) ? shopHref(store, isSlug(branch) ? branch : undefined) : "/shop";
