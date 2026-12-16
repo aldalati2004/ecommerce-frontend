@@ -26,8 +26,19 @@ export function canProceed(cart: Cart) {
   });
 }
 
-// Compare the server's decimal strings, never a client-side recomputation.
+// Keep duplicate choices but ignore API ordering. Never recompute money in the browser.
+export function lineSnapshot(items: CartItem[], includePrices = true) {
+  return JSON.stringify(items.toSorted((a, b) => a.id - b.id).map(item => [
+    item.id, item.product?.id, item.product?.name, item.variant?.id, item.variant?.sku,
+    item.variant?.options.map(option => JSON.stringify([option.name, option.value])).sort(),
+    item.quantity, includePrices ? [item.unit_price.currency, item.unit_price.amount] : null,
+  ]));
+}
+
 export function cartSnapshot(cart: Cart) {
-  return JSON.stringify([cart.currency, cart.summary.total.amount, cart.items.map(item =>
-    [item.id, item.variant?.id, item.quantity, item.unit_price.amount]).sort(([a], [b]) => Number(a) - Number(b))]);
+  return JSON.stringify([cart.cart_token, cart.currency, cart.summary.total.amount, lineSnapshot(cart.items)]);
+}
+
+export function matchesCartToken(cart: Cart, token: unknown) {
+  return typeof token === "string" && /^[a-f0-9]{64}$/.test(token) && token === cart.cart_token;
 }

@@ -1,11 +1,12 @@
 "use server";
 
 import { expireSession } from "@/features/auth/session-expired";
+import { refresh } from "next/cache";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { saveAddress, type AccountState } from "@/features/account/actions";
-import { getCart } from "@/features/cart/api";
-import { canProceed, cartSnapshot } from "@/features/cart/state";
+import { getCart, type Cart } from "@/features/cart/api";
+import { canProceed, cartSnapshot, lineSnapshot, matchesCartToken } from "@/features/cart/state";
 import { customerCookie } from "@/features/auth/session";
 import { isSlug, shopHref } from "@/features/store-context/navigation";
 import { laravel, LaravelError, productImageUrl, type ShopScope } from "@/shared/api/laravel";
@@ -49,7 +50,15 @@ export async function saveCheckoutAddress(scope: ShopScope, id: number | null, p
   redirect(shopHref(scope.store, scope.branch, "/checkout", selection));
 }
 
-export async function checkoutAction(scope: ShopScope, displayed: Address | undefined, previous: CheckoutState, form: FormData): Promise<CheckoutState> {
+function checkoutLines(cart: Cart) {
+  const items = cart.items.map(item => ({
+    ...item, product: item.product && { ...item.product, image_url: productImageUrl(item.product.image_url) },
+  }));
+  return { items, quantity: cart.total_quantity };
+}
+
+export async function checkoutAction(scope: ShopScope, displayed: Address | undefined,
+  visible: { lines: string; currency?: string; quantity: number }, previous: CheckoutState, form: FormData): Promise<CheckoutState> {
   const token = await customerToken(scope);
   const locale = await getShopLocale();
   const copy = checkoutCopy(locale);
@@ -86,6 +95,20 @@ export async function checkoutAction(scope: ShopScope, displayed: Address | unde
   const code = checkoutPaymentCode(method);
   if (!code || (code === "cash" && currency !== "USD")) return { error: copy.paymentError };
   const options = { scope, token, currency };
+  async function cartChanged(current?: Cart): Promise<CheckoutState> {
+    try {
+      const latest = current ?? await getCart({ ...scope, currency: options.currency }, token);
+      // The header count is rendered by the checkout page, outside this form.
+      if (visible.quantity !== latest.total_quantity) refresh();
+      const changedTotal = previous.reviewed?.currency === latest.currency
+        && previous.reviewed.subtotal !== latest.summary.total.amount;
+      const error = !canProceed(latest) ? copy.stockError : changedTotal ? copy.totalChanged : copy.cartChanged;
+      return { error, refreshedCart: checkoutLines(latest) };
+    } catch (error) {
+      await handleAuth(error);
+      return limited(error) ?? { error: copy.cartChanged + " " + copy.loadError };
+    }
+  }
   // Quote and line amounts must use the same currency. Never convert a cart in the browser.
   let cart;
   try {
@@ -94,8 +117,10 @@ export async function checkoutAction(scope: ShopScope, displayed: Address | unde
     await handleAuth(error);
     return limited(error) ?? { error: copy.loadError };
   }
-  if (!canProceed(cart)) return { error: copy.stockError };
+  if (!canProceed(cart)) return cartChanged(cart);
   if (cart.currency !== currency) return { error: copy.paymentError };
+  if (!cart.cart_token) return { error: copy.quoteError };
+  if (visible.lines !== lineSnapshot(cart.items, visible.currency === currency)) return cartChanged(cart);
   const snapshot = cartSnapshot(cart);
 
   if (intent === "review") {
@@ -110,16 +135,16 @@ export async function checkoutAction(scope: ShopScope, displayed: Address | unde
       ]);
       if (!quote.reviewed_address || !quote.address_token) return { error: copy.quoteError };
       if (!matchesReviewedAddress(quote, displayed, addressId)) return addressChanged();
+      if (!matchesCartToken(cart, quote.cart_token)) return cartChanged();
       if (quote.currency_code !== currency || (supported && !supported.data.some((item) => item.code === currency))) {
         return { error: copy.paymentError };
       }
-      const items = cart.items.map(item => ({
-        ...item, product: item.product && { ...item.product, image_url: productImageUrl(item.product.image_url) },
-      }));
-      return { reviewed: { quote, addressId, shippingId, paymentId, currency, snapshot, items, quantity: cart.total_quantity } };
+      return { reviewed: { quote, addressId, shippingId, paymentId, currency, snapshot,
+        subtotal: cart.summary.total.amount, ...checkoutLines(cart) } };
     } catch (error) {
       await handleAuth(error);
       if (error instanceof LaravelError && error.status === 422 && error.payload.errors?.address_id) return addressChanged();
+      if (error instanceof LaravelError && error.status === 422 && error.payload.errors?.cart) return cartChanged();
       return limited(error) ?? { error: copy.quoteError };
     }
   }
@@ -128,7 +153,10 @@ export async function checkoutAction(scope: ShopScope, displayed: Address | unde
   if (reviewed && (reviewed.addressId !== addressId || !matchesReviewedAddress(reviewed.quote, displayed, addressId))) {
     return addressChanged();
   }
-  if (previous.outcomeUnknown || !reviewed || reviewed.snapshot !== snapshot || reviewed.shippingId !== shippingId
+  if (reviewed && (reviewed.snapshot !== snapshot || !matchesCartToken(cart, reviewed.quote.cart_token))) {
+    return cartChanged(cart);
+  }
+  if (previous.outcomeUnknown || !reviewed || reviewed.shippingId !== shippingId
     || reviewed.paymentId !== paymentId || reviewed.currency !== currency
     || reviewed.quote?.currency_code !== currency || !isCheckoutAmount(reviewed.quote.total)) {
     return { error: copy.totalChanged };
@@ -141,6 +169,7 @@ export async function checkoutAction(scope: ShopScope, displayed: Address | unde
       body: {
         address_id: addressId,
         expected_address_token: reviewed.quote.address_token,
+        expected_cart_token: reviewed.quote.cart_token,
         shipping_method_id: shippingId,
         payment_method_id: paymentId,
         expected_total: reviewed.quote.total,
@@ -153,9 +182,9 @@ export async function checkoutAction(scope: ShopScope, displayed: Address | unde
     if (error instanceof LaravelError && error.status === 422) {
       const fields = error.payload.errors ?? {};
       if (fields.address_id || fields.expected_address_token) return addressChanged();
+      if (fields.expected_cart_token || fields.cart || fields.items) return cartChanged();
       if (fields.expected_total || fields.expected_currency) return { error: copy.totalChanged };
       if (fields.currency_code || fields.payment_method_id) return { error: copy.paymentError };
-      if (fields.cart || fields.items) return { error: copy.stockError };
       if (fields.shipping_method_id) return { error: copy.optionsError };
     }
     return limited(error) ?? { error: copy.checkoutError, outcomeUnknown: error instanceof LaravelError && (error.status === 0 || error.status >= 500) };

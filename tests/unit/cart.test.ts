@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Cart, CartItem } from "@/features/cart/api";
 import { cartRequest } from "@/features/cart/mutations";
-import { availability, canProceed, cartSnapshot, quantityValue } from "@/features/cart/state";
+import { availability, canProceed, cartSnapshot, matchesCartToken, quantityValue } from "@/features/cart/state";
 
 function money(amount: string) {
   return { amount, currency: "USD", formatted: amount + " USD" };
@@ -42,6 +42,29 @@ describe("customer cart", () => {
     for (const code of ["quantity_exceeds_stock", "out_of_stock", "unavailable", "unknown"]) {
       expect(canProceed(cart(item(1), { ...item(2), issues: [{ code, message: code }] }))).toBe(false);
     }
+  });
+  it("binds the product, SKU, option names and values while ignoring option order", () => {
+    const row = item(1);
+    const options = [{ name: "Color", value: "Blue" }, { name: "Capacity", value: "64GB" }];
+    const variant = { ...row.variant!, options };
+    const snapshot = cartSnapshot(cart({ ...row, variant }));
+    expect(cartSnapshot(cart({ ...row, variant: { ...variant, options: [...options].reverse() } }))).toBe(snapshot);
+    for (const change of [
+      { product: { ...row.product!, id: 42 } },
+      { variant: { ...variant, sku: "OTHER" } },
+      { variant: { ...variant, options: [{ name: "Finish", value: "Blue" }, options[1]] } },
+      { variant: { ...variant, options: [options[0], { name: "Capacity", value: "128GB" }] } },
+      { unit_price: { ...row.unit_price, currency: "SYP" } },
+    ]) {
+      expect(cartSnapshot(cart({ ...row, variant, ...change }))).not.toBe(snapshot);
+    }
+  });
+  it("requires a valid matching quote token even if the totals match", () => {
+    const reviewed = { ...cart(item(1)), cart_token: "a".repeat(64) };
+    expect(matchesCartToken(reviewed, reviewed.cart_token)).toBe(true);
+    expect(matchesCartToken(reviewed, "b".repeat(64))).toBe(false);
+    expect(matchesCartToken(cart(item(1)), undefined)).toBe(false);
+    expect(matchesCartToken({ ...reviewed, cart_token: "invalid" }, "invalid")).toBe(false);
   });
   it("detects changed quantities, variants, currency or prices even for the same total", () => {
     const a = item(1), b = item(2);

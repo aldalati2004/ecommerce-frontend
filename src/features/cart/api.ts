@@ -5,6 +5,7 @@ import type { CartSelection } from "@/features/auth/session";
 export type CartMoney = { amount: string; currency: string; formatted: string };
 export type CartItem = Cart["items"][number];
 export type Cart = {
+  cart_token?: string | null;
   currency: string;
   total_quantity: number;
   items: Array<{

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AddressForm } from "@/features/account/forms";
 import { accountCopy } from "@/features/account/copy";
 import type { CartItem } from "@/features/cart/api";
+import { lineSnapshot } from "@/features/cart/state";
 import { CatalogImage } from "@/features/catalog/catalog-image";
 import type { ShopScope } from "@/shared/api/laravel";
 import { displayQuantity, latinDigits, type ShopLocale } from "@/shared/i18n/locale";
@@ -35,8 +36,17 @@ export function CheckoutForm({ scope, items, saved, addresses: initialAddresses,
   const ar = locale === "ar";
   const [editing, setEditing] = useState<"new" | "edit" | null>(addresses.length ? null : "new");
   const current = addresses.find(address => address.id === addressId);
+  const [display, setDisplay] = useState({ items, quantity: itemCount });
   const [state, submit, pending] = useActionState(async (previous: CheckoutState, form: FormData) => {
-    const result = await checkoutAction(scope, current, previous, form);
+    const shownCurrency = display.items[0]?.unit_price.currency;
+    const visible = {
+      currency: shownCurrency,
+      quantity: display.quantity,
+      lines: lineSnapshot(display.items, shownCurrency === form.get("currency")),
+    };
+    const result = await checkoutAction(scope, current, visible, previous, form);
+    const updated = result.refreshedCart ?? result.reviewed;
+    if (updated) setDisplay({ items: updated.items, quantity: updated.quantity });
     const fresh = result.refreshedAddresses;
     if (fresh) {
       setAddresses(fresh);
@@ -55,7 +65,6 @@ export function CheckoutForm({ scope, items, saved, addresses: initialAddresses,
   const canReview = !editing && addressId > 0 && shippingId > 0 && paymentId > 0 && (!sham || currencies.length > 0);
   const quote = reviewed?.currency === currency && reviewed.addressId === addressId && reviewed.shippingId === shippingId && reviewed.paymentId === paymentId
     ? reviewed.quote : null;
-  const products = quote && reviewed ? reviewed.items : items;
   function remember(name: string, value: string | number) {
     const next = new URL(window.location.href);
     next.searchParams.delete("saved");
@@ -102,7 +111,7 @@ export function CheckoutForm({ scope, items, saved, addresses: initialAddresses,
             <div className="checkout-choice-list" role="group" aria-labelledby="shipping-heading">
               {shipping.map((method) => <label className="checkout-choice" key={method.id}>
                 <input type="radio" disabled={pending || !!editing} name="shipping" value={method.id} checked={method.id === shippingId}
-                  onChange={() => { setShippingId(method.id); remember("shipping", method.id); }} />
+                  onChange={() => { setDiscarded(state.reviewed); setShippingId(method.id); remember("shipping", method.id); }} />
                 <bdi>{shippingLabel(method, locale)}</bdi>
                 <span className="muted">{shippingEstimate(method, locale)}</span>
               </label>)}
@@ -115,7 +124,7 @@ export function CheckoutForm({ scope, items, saved, addresses: initialAddresses,
             <div className="checkout-choice-list" role="group" aria-labelledby="payment-heading">
               {methods.map((item) => <label className="checkout-choice" key={item.id}>
                 <input type="radio" disabled={pending || !!editing} name="payment" value={item.id} checked={item.id === paymentId}
-                  onChange={() => { setPaymentId(item.id); remember("payment", item.id); }} />
+                  onChange={() => { setDiscarded(state.reviewed); setPaymentId(item.id); remember("payment", item.id); }} />
                 <span>{checkoutPaymentCode(item) === "cash" ? copy.cash : copy.sham}</span>
               </label>)}
             </div>
@@ -124,7 +133,7 @@ export function CheckoutForm({ scope, items, saved, addresses: initialAddresses,
             <label>{copy.currency}
               <select disabled={pending || !!editing} name="currency" value={currency} onChange={(event) => {
                 const next = event.currentTarget.value;
-                if (next === "USD" || next === "SYP") { setShamCurrency(next); remember("currency", next); }
+                if (next === "USD" || next === "SYP") { setDiscarded(state.reviewed); setShamCurrency(next); remember("currency", next); }
               }}>
                 {currencies.map((item) => <option key={item.code} value={item.code}>{item.label} ({item.code})</option>)}
               </select>
@@ -136,13 +145,17 @@ export function CheckoutForm({ scope, items, saved, addresses: initialAddresses,
       </div>
       <section className="checkout-card checkout-summary" aria-labelledby="checkout-summary-label">
         <h2 id="checkout-summary-label">{copy.summary}</h2>
-        <p>{copy.items} · <bdi>{displayQuantity(quote && reviewed ? reviewed.quantity : itemCount, locale)}</bdi></p>
+        <p>{copy.items} · <bdi>{displayQuantity(display.quantity, locale)}</bdi></p>
         <ul className="checkout-products">
-          {products.map(item => <li key={item.id}>
+          {display.items.map(item => <li key={item.id}>
             <CatalogImage source={item.product?.image_url ?? null} name="" width={64} height={64} />
             <div>
               <strong><bdi>{latinDigits(item.product?.name ?? item.variant?.sku ?? "")}</bdi></strong>
-              <small><bdi>{latinDigits(item.variant?.options.map(o => o.value).join(" · ") || item.variant?.sku || "")}</bdi></small>
+              {item.variant && <small><bdi>{latinDigits(item.variant.sku)}</bdi>
+                {item.variant.options.map(option => <span key={JSON.stringify([option.name, option.value])}> · <bdi>
+                  {latinDigits([option.name, option.value].filter(Boolean).join(" · "))}
+                </bdi></span>)}
+              </small>}
               <div><span>{ar ? "الكمية" : "Quantity"} <bdi>{displayQuantity(item.quantity, locale)}</bdi></span>
                 {item.line_total.currency === currency && <strong><bdi dir="ltr">{moneyLabel(item.line_total.amount, currency)}</bdi></strong>}
               </div>

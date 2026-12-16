@@ -491,6 +491,8 @@ test("real admin cart details and stale checkout quote keep authoritative state"
   expect((await request.put(apiBase + "/Cartuser/" + item.id, { headers, data: { quantity: 3 } })).status()).toBe(200);
   await page.getByRole("button", { name: "Place order" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "The total changed" })).toBeVisible();
+  await expect(page.locator("header .cart-count")).toHaveText("3");
+  await expect(page.locator(".checkout-products li")).toContainText("Quantity 3");
   await expect(page).toHaveURL(/\/checkout/);
   await page.getByRole("button", { name: "Calculate total" }).click();
   await expect(page.locator("[data-checkout-total]")).toContainText("42.50");
@@ -594,6 +596,79 @@ test("delivery address review handles deletion on mobile in Arabic with Sham Cas
   await expect(page).toHaveURL(/\/orders\/\d+/);
   await expect(page.locator(".payment-qr img")).toBeVisible();
 });
+
+for (const locale of ["en", "ar"] as const) {
+  test("cart identity requires a fresh review for same-price changes in " + locale, async ({ page, context, request, baseURL }, info) => {
+    const { headers } = await addressReviewBuyer(request);
+    const staff = scoped(setup<string>("token", email("manager")));
+    const ar = locale === "ar";
+    const spec = await request.post(apiBase + "/AdminSpecification", { headers: staff, data: { name: ar ? "اللون" : "Colour" } });
+    expect(spec.status()).toBe(201);
+    const specId = (await spec.json()).specification.id;
+    const created = await request.post(apiBase + "/Adminvariantspecification", {
+      headers: staff, data: { product_variant_id: fixture.variant, specification_id: specId, value: ar ? "أزرق" : "Blue" },
+    });
+    expect(created.status()).toBe(201);
+    const optionUrl = apiBase + "/Adminvariantspecification/" + (await created.json())["Variant Specifications"].id;
+    const variantUrl = apiBase + "/updateVariant/" + fixture.variant;
+    const orders = async () => (await (await request.get(apiBase + "/my-orders", { headers })).json()).length as number;
+    const before = await orders();
+    try {
+      const add = await request.post(apiBase + "/Cartuser", { headers, data: { product_variant_id: fixture.variant, quantity: 2 } });
+      expect(add.status()).toBe(201);
+      await login(page, "other");
+      await expect(page).toHaveURL(/\/shop/);
+      await context.addCookies([{ name: "ecommerce-shop-locale", value: locale, url: baseURL! }]);
+      await page.goto(shop + "/checkout" + branch + "&payment=" + (ar ? fixture.sham : fixture.cash));
+      const row = page.locator(".checkout-products li");
+      const review = page.getByRole("button", { name: ar ? "احسب الإجمالي" : "Calculate total" });
+      const confirm = page.getByRole("button", { name: ar ? "تأكيد الطلب" : "Place order" });
+      const changed = page.locator(".checkout-summary").getByRole("alert");
+      const capture = async (state: string, mobile: boolean, dark: boolean) => {
+        await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1366, height: 920 });
+        const theme = dark ? "dark" : "sky";
+        if (await page.locator("html").getAttribute("data-theme") !== theme) {
+          await page.locator("header .theme-switch").click();
+        }
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await expect(page.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await page.screenshot({ path: info.outputPath(locale + "-" + state + "-" + (mobile ? "mobile" : "desktop") + "-" + theme + ".png"),
+          fullPage: true, animations: "disabled" });
+      };
+      await expect(row).toContainText("E2E-LAMP");
+      expect((await request.put(variantUrl, { headers: staff, data: { sku: "LAMP-822" } })).ok()).toBe(true);
+      await review.click();
+      await expect(changed).toContainText(ar ? "تغيّرت محتويات السلة" : "Your cart has changed");
+      await expect(row).toContainText("LAMP-822");
+      await expect(confirm).toHaveCount(0);
+      await review.click();
+      await expect(page.locator("[data-checkout-total]")).toHaveText("30.00 USD");
+      await expect(row).toContainText(ar ? "أزرق" : "Blue");
+      const updated = ar ? "أخضر" : "Green";
+      expect((await request.put(optionUrl, { headers: staff, data: { value: updated } })).ok()).toBe(true);
+      await confirm.click();
+      await expect(changed).toContainText(ar ? "تغيّرت محتويات السلة" : "Your cart has changed");
+      await expect(row).toContainText(updated);
+      await expect(confirm).toHaveCount(0);
+      await expect(page.locator("[data-checkout-total]")).toHaveCount(0);
+      expect(await orders()).toBe(before);
+      await capture("changed", ar, false);
+      await capture("changed", !ar, true);
+      await review.click();
+      await expect(page.locator("[data-checkout-total]")).toHaveText("30.00 USD");
+      await capture("review", !ar, false);
+      await capture("review", ar, true);
+      await confirm.click();
+      await expect(page).toHaveURL(/\/orders\/\d+/);
+      expect(await orders()).toBe(before + 1);
+    } finally {
+      expect((await request.put(variantUrl, { headers: staff, data: { sku: "E2E-LAMP" } })).ok()).toBe(true);
+      expect((await request.delete(optionUrl, { headers: staff })).ok()).toBe(true);
+      expect((await request.delete(apiBase + "/AdminSpecification/" + specId, { headers: staff })).ok()).toBe(true);
+    }
+  });
+}
 
 test("branch manager can ship an eligible order and read related records without cashier controls", async ({ page, request }) => {
   const buyer = setup<string>("token", email("customer"));

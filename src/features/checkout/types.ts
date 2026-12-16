@@ -7,7 +7,7 @@ export type PaymentMethod = { id: number; name: string; code: string | null };
 export type CurrencyOption = { code: CurrencyCode; label: string };
 export type Quote = {
   total: string; shipping: string; currency_code: CurrencyCode;
-  reviewed_address: Address; address_token: string;
+  reviewed_address: Address; address_token: string; cart_token?: string;
 };
 
 export function matchesReviewedAddress(quote: Quote, displayed: Address | undefined, id: number) {
@@ -21,9 +21,10 @@ export function matchesReviewedAddress(quote: Quote, displayed: Address | undefi
 export type CheckoutState = {
   error?: string;
   refreshedAddresses?: Address[];
+  refreshedCart?: { items: CartItem[]; quantity: number };
   retryAt?: number;
   outcomeUnknown?: boolean;
-  reviewed?: { quote: Quote; items: CartItem[]; quantity: number; snapshot: string; addressId: number; shippingId: number; paymentId: number; currency: CurrencyCode };
+  reviewed?: { quote: Quote; items: CartItem[]; quantity: number; subtotal: string; snapshot: string; addressId: number; shippingId: number; paymentId: number; currency: CurrencyCode };
 };
 
 export type CheckoutSelection = { addressId: number; shippingId: number; paymentId: number; currency: CurrencyCode };
