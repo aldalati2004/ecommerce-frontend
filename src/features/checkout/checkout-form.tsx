@@ -17,14 +17,16 @@ import {
   type PaymentMethod, type ShippingMethod,
 } from "./types";
 
-export function CheckoutForm({ scope, items, saved, addresses, shipping, methods, currencies, locale, itemCount, selection }: {
+export function CheckoutForm({ scope, items, saved, addresses: initialAddresses, shipping, methods, currencies, locale, itemCount, selection }: {
   items: CartItem[]; saved: boolean;
   scope: ShopScope; addresses: Address[]; shipping: ShippingMethod[]; methods: PaymentMethod[];
   currencies: CurrencyOption[]; locale: ShopLocale; itemCount: number;
   selection: CheckoutSelection;
 }) {
   const copy = checkoutCopy(locale);
+  const [addresses, setAddresses] = useState(initialAddresses);
   const [addressId, setAddressId] = useState(selection.addressId);
+  const [discarded, setDiscarded] = useState<CheckoutState["reviewed"]>();
   const [shippingId, setShippingId] = useState(selection.shippingId);
   const [paymentId, setPaymentId] = useState(selection.paymentId);
   const [shamCurrency, setShamCurrency] = useState<CurrencyCode>(
@@ -33,12 +35,23 @@ export function CheckoutForm({ scope, items, saved, addresses, shipping, methods
   const ar = locale === "ar";
   const [editing, setEditing] = useState<"new" | "edit" | null>(addresses.length ? null : "new");
   const current = addresses.find(address => address.id === addressId);
-  const [state, submit, pending] = useActionState(checkoutAction.bind(null, scope), {} as CheckoutState);
+  const [state, submit, pending] = useActionState(async (previous: CheckoutState, form: FormData) => {
+    const result = await checkoutAction(scope, current, previous, form);
+    const fresh = result.refreshedAddresses;
+    if (fresh) {
+      setAddresses(fresh);
+      if (!fresh.some(address => address.id === addressId)) {
+        setAddressId(fresh[0]?.id ?? 0);
+        if (!fresh.length) setEditing("new");
+      }
+    }
+    return result;
+  }, {});
   const waiting = useRetryDelay(state.retryAt);
   const activeMethod = methods.find((item) => item.id === paymentId);
   const sham = activeMethod?.code === "sham_cash";
   const currency = sham ? shamCurrency : "USD";
-  const reviewed = state.reviewed;
+  const reviewed = state.reviewed === discarded ? undefined : state.reviewed;
   const canReview = !editing && addressId > 0 && shippingId > 0 && paymentId > 0 && (!sham || currencies.length > 0);
   const quote = reviewed?.currency === currency && reviewed.addressId === addressId && reviewed.shippingId === shippingId && reviewed.paymentId === paymentId
     ? reviewed.quote : null;
@@ -58,7 +71,12 @@ export function CheckoutForm({ scope, items, saved, addresses, shipping, methods
           {addresses.length ? (
             <label className="checkout-address-picker">{copy.choose}
               <select disabled={pending || !!editing} name="address_id" value={addressId}
-                onChange={(event) => { const id = Number(event.currentTarget.value); setAddressId(id); remember("address", id); }} required>
+                onChange={(event) => {
+                  const id = Number(event.currentTarget.value);
+                  setDiscarded(state.reviewed);
+                  setAddressId(id);
+                  remember("address", id);
+                }} required>
                 {addresses.map((address) => (
                   <option key={address.id} value={address.id}>{latinDigits([address.address_line, address.city, address.country, address.postal_code].join(", "))}</option>
                 ))}
@@ -68,7 +86,7 @@ export function CheckoutForm({ scope, items, saved, addresses, shipping, methods
           {current && !editing && <p className="checkout-destination">
             <bdi>{latinDigits([current.address_line, current.city, current.country, current.postal_code].join(", "))}</bdi>
           </p>}
-          {saved && !editing && <p className="notice success" role="status">{accountCopy(locale).saved}</p>}
+          {saved && !editing && !state.error && <p className="notice success" role="status">{accountCopy(locale).saved}</p>}
           {addresses.length > 0 && <div className="checkout-links">
             {editing ? <button className="button secondary" type="button" onClick={() => setEditing(null)}>{ar ? "إلغاء" : "Cancel"}</button> : <>
               <button className="button secondary" disabled={pending} type="button" onClick={() => setEditing("edit")}>{ar ? "تعديل العنوان" : "Edit address"}</button>

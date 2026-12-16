@@ -17,7 +17,7 @@ import { missingCashAmount } from "./order-eligibility";
 import { isCheckoutAmount } from "./decimal";
 import { getShopLocale } from "@/shared/i18n/current-locale";
 import { checkoutCopy } from "./copy";
-import { checkoutPaymentCode, type CheckoutState, type CurrencyOption, type PaymentMethod, type Quote } from "./types";
+import { checkoutPaymentCode, matchesReviewedAddress, type Address, type CheckoutState, type CurrencyOption, type PaymentMethod, type Quote } from "./types";
 
 async function customerToken(scope: ShopScope) {
   if (!isSlug(scope.store) || !isSlug(scope.branch)) notFound();
@@ -49,12 +49,21 @@ export async function saveCheckoutAddress(scope: ShopScope, id: number | null, p
   redirect(shopHref(scope.store, scope.branch, "/checkout", selection));
 }
 
-export async function checkoutAction(scope: ShopScope, previous: CheckoutState, form: FormData): Promise<CheckoutState> {
+export async function checkoutAction(scope: ShopScope, displayed: Address | undefined, previous: CheckoutState, form: FormData): Promise<CheckoutState> {
   const token = await customerToken(scope);
   const locale = await getShopLocale();
   const copy = checkoutCopy(locale);
   const limited = (error: unknown) => error instanceof LaravelError && error.status === 429
     ? { error: locale === "ar" ? "انتظر قبل المحاولة مجدداً." : "Wait before trying again.", retryAt: error.retryAt } : null;
+  async function addressChanged(): Promise<CheckoutState> {
+    try {
+      const result = await laravel<{ address: Address[] }>("addressuser", { scope, token });
+      return { error: copy.addressChanged, refreshedAddresses: result.address.toSorted((a, b) => b.id - a.id) };
+    } catch (error) {
+      await handleAuth(error);
+      return { error: copy.addressChanged + " " + copy.loadError };
+    }
+  }
   const addressId = Number(readText(form, "address_id"));
   const shippingId = Number(readText(form, "shipping_method_id"));
   const paymentId = Number(readText(form, "payment_method_id"));
@@ -92,13 +101,15 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
   if (intent === "review") {
     try {
       const [quote, supported] = await Promise.all([
-        laravel<Quote>("checkout/quote?shipping_method_id=" + shippingId, {
+        laravel<Quote>("checkout/quote?shipping_method_id=" + shippingId + "&address_id=" + addressId, {
           ...options, validate: (value) => isRecord(value) && isCheckoutAmount(value.total) && isCheckoutAmount(value.shipping),
         }),
         code === "sham_cash"
           ? laravel<{ data: CurrencyOption[] }>("sham-cash/currencies", options)
           : undefined,
       ]);
+      if (!quote.reviewed_address || !quote.address_token) return { error: copy.quoteError };
+      if (!matchesReviewedAddress(quote, displayed, addressId)) return addressChanged();
       if (quote.currency_code !== currency || (supported && !supported.data.some((item) => item.code === currency))) {
         return { error: copy.paymentError };
       }
@@ -108,12 +119,16 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
       return { reviewed: { quote, addressId, shippingId, paymentId, currency, snapshot, items, quantity: cart.total_quantity } };
     } catch (error) {
       await handleAuth(error);
+      if (error instanceof LaravelError && error.status === 422 && error.payload.errors?.address_id) return addressChanged();
       return limited(error) ?? { error: copy.quoteError };
     }
   }
 
   const reviewed = previous.reviewed;
-  if (previous.outcomeUnknown || !reviewed || reviewed.snapshot !== snapshot || reviewed.addressId !== addressId || reviewed.shippingId !== shippingId
+  if (reviewed && (reviewed.addressId !== addressId || !matchesReviewedAddress(reviewed.quote, displayed, addressId))) {
+    return addressChanged();
+  }
+  if (previous.outcomeUnknown || !reviewed || reviewed.snapshot !== snapshot || reviewed.shippingId !== shippingId
     || reviewed.paymentId !== paymentId || reviewed.currency !== currency
     || reviewed.quote?.currency_code !== currency || !isCheckoutAmount(reviewed.quote.total)) {
     return { error: copy.totalChanged };
@@ -125,6 +140,7 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
       validate: (value) => isRecord(value) && isRecord(value.order) && Number.isSafeInteger(value.order.id) && Number(value.order.id) > 0,
       body: {
         address_id: addressId,
+        expected_address_token: reviewed.quote.address_token,
         shipping_method_id: shippingId,
         payment_method_id: paymentId,
         expected_total: reviewed.quote.total,
@@ -136,10 +152,11 @@ export async function checkoutAction(scope: ShopScope, previous: CheckoutState, 
     await handleAuth(error);
     if (error instanceof LaravelError && error.status === 422) {
       const fields = error.payload.errors ?? {};
+      if (fields.address_id || fields.expected_address_token) return addressChanged();
       if (fields.expected_total || fields.expected_currency) return { error: copy.totalChanged };
       if (fields.currency_code || fields.payment_method_id) return { error: copy.paymentError };
       if (fields.cart || fields.items) return { error: copy.stockError };
-      if (fields.address_id || fields.shipping_method_id) return { error: copy.optionsError };
+      if (fields.shipping_method_id) return { error: copy.optionsError };
     }
     return limited(error) ?? { error: copy.checkoutError, outcomeUnknown: error instanceof LaravelError && (error.status === 0 || error.status >= 500) };
   }

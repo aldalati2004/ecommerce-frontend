@@ -497,6 +497,104 @@ test("real admin cart details and stale checkout quote keep authoritative state"
   expect((await request.delete(apiBase + "/Cartuser", { headers })).status()).toBe(200);
 });
 
+async function addressReviewBuyer(request: APIRequestContext) {
+  const headers = scoped(setup<string>("token", email("other")));
+  // A rejected checkout intentionally leaves the cart intact, even if a test stops there.
+  const cart = await request.get(apiBase + "/Cartuser", { headers });
+  expect(cart.status()).toBe(200);
+  if ((await cart.json()).data.total_quantity > 0) {
+    expect((await request.delete(apiBase + "/Cartuser", { headers })).status()).toBe(200);
+  }
+  const addresses = async () => {
+    const result = await request.get(apiBase + "/addressuser", { headers });
+    expect(result.status()).toBe(200);
+    return (await result.json()).address as { id: number; address_line: string }[];
+  };
+  const existing = await addresses();
+  for (const address of existing.filter(a => ["Review Street 82", "Mobile Street 82"].includes(a.address_line))) {
+    expect((await request.delete(apiBase + "/addressuser/" + address.id, { headers })).status()).toBe(200);
+  }
+  return { headers, addresses, first: existing.find(a => a.address_line === "Fixture Street 1")! };
+}
+
+test("delivery address review blocks edits in another tab and allows a fresh cash checkout", async ({ page, context, request }) => {
+  const { headers, addresses, first } = await addressReviewBuyer(request);
+  const created = await request.post(apiBase + "/addressuser", { headers,
+    data: { address_line: "Review Street 82", city: "Damascus", country: "Syria", postal_code: "0123" } });
+  expect(created.ok()).toBe(true);
+  const chosen = (await addresses()).find(a => a.address_line === "Review Street 82")!;
+  const add = await request.post(apiBase + "/Cartuser", { headers, data: { product_variant_id: fixture.variant, quantity: 2 } });
+  expect(add.status()).toBe(201);
+  await login(page, "other");
+  await expect(page).toHaveURL(/\/shop/);
+  await page.goto(shop + "/checkout" + branch + "&address=" + chosen.id + "&payment=" + fixture.cash);
+  const review = page.getByRole("button", { name: "Calculate total" });
+  const place = page.getByRole("button", { name: "Place order" });
+  const picker = page.locator('select[name="address_id"]');
+  await review.click();
+  await expect(place).toBeVisible();
+  await picker.selectOption(String(first.id));
+  await expect(review).toBeVisible();
+  await picker.selectOption(String(chosen.id));
+  await expect(review).toBeVisible();
+  await review.click();
+  await expect(place).toBeVisible();
+
+  const second = await context.newPage();
+  await second.goto(shop + "/account" + branch + "&view=addresses");
+  const row = second.locator(".account-address-list li").filter({ hasText: "Review Street 82" });
+  await row.locator("summary").click();
+  await row.locator('input[name="city"]').fill("Aleppo");
+  await row.getByRole("button", { name: "Save address" }).click();
+  await expect(row).toContainText("Aleppo");
+  await second.close();
+  await place.click();
+  await expect(page.locator(".checkout-summary").getByRole("alert")).toHaveText(
+    "The delivery address has changed since you reviewed your order. Please review the address again before confirming.",
+  );
+  await expect(page.locator(".checkout-destination")).toContainText("Aleppo");
+  await expect(page.locator("[data-checkout-total]")).toHaveCount(0);
+  await expect(place).toHaveCount(0);
+  await review.click();
+  await place.click();
+  await expect(page).toHaveURL(/\/orders\/\d+/);
+  const orderId = page.url().match(/orders\/(\d+)/)![1];
+  expect((await request.delete(apiBase + "/addressuser/" + chosen.id, { headers })).status()).toBe(200);
+  const order = await request.get(apiBase + "/my-orders/" + orderId, { headers });
+  expect((await order.json()).address.city).toBe("Aleppo");
+});
+
+test("delivery address review handles deletion on mobile in Arabic with Sham Cash", async ({ page, context, request, baseURL }) => {
+  const { headers } = await addressReviewBuyer(request);
+  const result = await request.post(apiBase + "/addressuser", { headers,
+    data: { address_line: "Mobile Street 82", city: "Damascus", country: "Syria", postal_code: "1234" } });
+  expect(result.ok()).toBe(true);
+  const add = await request.post(apiBase + "/Cartuser", { headers, data: { product_variant_id: fixture.variant, quantity: 1 } });
+  expect(add.status()).toBe(201);
+  await login(page, "other");
+  await expect(page).toHaveURL(/\/shop/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await context.addCookies([{ name: "ecommerce-shop-locale", value: "ar", url: baseURL! }]);
+  await page.goto(shop + "/checkout" + branch + "&payment=" + fixture.sham);
+  await expect(page.locator(".checkout-destination")).toContainText("Mobile Street 82");
+  const id = await page.locator('select[name="address_id"]').inputValue();
+  const review = page.getByRole("button", { name: "احسب الإجمالي" });
+  const place = page.getByRole("button", { name: "تأكيد الطلب" });
+  await review.click();
+  await expect(place).toBeVisible();
+  expect((await request.delete(apiBase + "/addressuser/" + id, { headers })).status()).toBe(200);
+  await place.click();
+  await expect(page.locator(".checkout-summary").getByRole("alert")).toHaveText(
+    "تغيّر عنوان التوصيل منذ مراجعة الطلب. يرجى مراجعة العنوان مجدداً قبل التأكيد.",
+  );
+  await expect(page.locator(".checkout-destination")).toContainText("Fixture Street 1");
+  await expect(place).toHaveCount(0);
+  await review.click();
+  await place.click();
+  await expect(page).toHaveURL(/\/orders\/\d+/);
+  await expect(page.locator(".payment-qr img")).toBeVisible();
+});
+
 test("branch manager can ship an eligible order and read related records without cashier controls", async ({ page, request }) => {
   const buyer = setup<string>("token", email("customer"));
   const cashier = setup<string>("token", email("cashier"));
