@@ -598,6 +598,64 @@ test("delivery address review handles deletion on mobile in Arabic with Sham Cas
 });
 
 for (const locale of ["en", "ar"] as const) {
+  test("non-positive checkout is blocked at quote and confirmation in " + locale, async ({ page, context, request, baseURL }) => {
+    const { headers } = await addressReviewBuyer(request);
+    const staff = scoped(setup<string>("token", email("manager")));
+    const ar = locale === "ar";
+    const changeShipping = async (cost: string) => {
+      const result = await request.put(apiBase + "/updateSHMethByAdmin/" + fixture.shipping + "/admin", {
+        headers: staff, data: { cost },
+      });
+      expect(result.status()).toBe(201);
+    };
+    const changePrice = async (price: string) => {
+      const result = await request.put(apiBase + "/updateVariant/" + fixture.variant, { headers: staff, data: { price } });
+      expect(result.status()).toBe(200);
+    };
+    const orderCount = async () => {
+      const result = await request.get(apiBase + "/my-orders", { headers });
+      expect(result.ok()).toBe(true);
+      return (await result.json()).length as number;
+    };
+    const before = await orderCount();
+    try {
+      await changePrice("0.00");
+      const added = await request.post(apiBase + "/Cartuser", { headers, data: { product_variant_id: fixture.variant, quantity: 1 } });
+      expect(added.status()).toBe(201);
+      await login(page, "other");
+      await expect(page).toHaveURL(/\/shop/);
+      await context.addCookies([{ name: "ecommerce-shop-locale", value: locale, url: baseURL! }]);
+      await page.goto(shop + "/checkout" + branch + "&shipping=" + fixture.shipping + "&payment=" + (ar ? fixture.sham : fixture.cash));
+      const review = page.getByRole("button", { name: ar ? "احسب الإجمالي" : "Calculate total" });
+      const confirm = page.getByRole("button", { name: ar ? "تأكيد الطلب" : "Place order" });
+      const summary = page.locator(".checkout-summary");
+      const total = summary.locator("[data-checkout-total]");
+      const message = ar ? "يجب أن يكون إجمالي الطلب أكبر من صفر" : "The order total must be greater than zero";
+      await review.click();
+      await expect(total).toHaveText("5.00 USD");
+      await changeShipping("0.00");
+      await confirm.click();
+      await expect(summary.getByRole("alert")).toContainText(message);
+      await expect(total).toHaveCount(0);
+      await expect(confirm).toHaveCount(0);
+      await page.reload();
+      await review.click();
+      await expect(summary.getByRole("alert")).toContainText(message);
+      await expect(confirm).toHaveCount(0);
+      expect(await orderCount()).toBe(before);
+      await changePrice("12.50");
+      await page.reload();
+      await review.click();
+      await expect(total).toHaveText("12.50 USD");
+      await confirm.click();
+      await expect(page).toHaveURL(/\/orders\/\d+/);
+      expect(await orderCount()).toBe(before + 1);
+    } finally {
+      await changePrice("12.50");
+      await changeShipping("5.00");
+    }
+  });
+
   test("cart identity requires a fresh review for same-price changes in " + locale, async ({ page, context, request, baseURL }, info) => {
     const { headers } = await addressReviewBuyer(request);
     const staff = scoped(setup<string>("token", email("manager")));

@@ -15,7 +15,7 @@ import type { CustomerOrder, ShamCashState } from "./order-types";
 import { paymentRevision, referenceAllowed } from "./payment-state";
 import { customerShopHref } from "@/features/account/navigation";
 import { missingCashAmount } from "./order-eligibility";
-import { isCheckoutAmount } from "./decimal";
+import { isCheckoutAmount, isPositiveCheckoutTotal } from "./decimal";
 import { getShopLocale } from "@/shared/i18n/current-locale";
 import { checkoutCopy } from "./copy";
 import { checkoutPaymentCode, matchesReviewedAddress, type Address, type CheckoutState, type CurrencyOption, type PaymentMethod, type Quote } from "./types";
@@ -127,12 +127,14 @@ export async function checkoutAction(scope: ShopScope, displayed: Address | unde
     try {
       const [quote, supported] = await Promise.all([
         laravel<Quote>("checkout/quote?shipping_method_id=" + shippingId + "&address_id=" + addressId, {
-          ...options, validate: (value) => isRecord(value) && isCheckoutAmount(value.total) && isCheckoutAmount(value.shipping),
+          ...options, validate: (value) => isRecord(value) && typeof value.total === "string"
+            && isCheckoutAmount(value.total.replace(/^-/, "")) && isCheckoutAmount(value.shipping),
         }),
         code === "sham_cash"
           ? laravel<{ data: CurrencyOption[] }>("sham-cash/currencies", options)
           : undefined,
       ]);
+      if (!isPositiveCheckoutTotal(quote.total)) return { error: copy.nonPositiveTotal };
       if (!quote.reviewed_address || !quote.address_token) return { error: copy.quoteError };
       if (!matchesReviewedAddress(quote, displayed, addressId)) return addressChanged();
       if (!matchesCartToken(cart, quote.cart_token)) return cartChanged();
@@ -143,6 +145,7 @@ export async function checkoutAction(scope: ShopScope, displayed: Address | unde
         subtotal: cart.summary.total.amount, ...checkoutLines(cart) } };
     } catch (error) {
       await handleAuth(error);
+      if (error instanceof LaravelError && error.status === 422 && error.payload.errors?.total) return { error: copy.nonPositiveTotal };
       if (error instanceof LaravelError && error.status === 422 && error.payload.errors?.address_id) return addressChanged();
       if (error instanceof LaravelError && error.status === 422 && error.payload.errors?.cart) return cartChanged();
       return limited(error) ?? { error: copy.quoteError };
@@ -156,9 +159,10 @@ export async function checkoutAction(scope: ShopScope, displayed: Address | unde
   if (reviewed && (reviewed.snapshot !== snapshot || !matchesCartToken(cart, reviewed.quote.cart_token))) {
     return cartChanged(cart);
   }
+  if (reviewed && !isPositiveCheckoutTotal(reviewed.quote.total)) return { error: copy.nonPositiveTotal };
   if (previous.outcomeUnknown || !reviewed || reviewed.shippingId !== shippingId
     || reviewed.paymentId !== paymentId || reviewed.currency !== currency
-    || reviewed.quote?.currency_code !== currency || !isCheckoutAmount(reviewed.quote.total)) {
+    || reviewed.quote?.currency_code !== currency) {
     return { error: copy.totalChanged };
   }
   let orderId: number;
@@ -181,6 +185,7 @@ export async function checkoutAction(scope: ShopScope, displayed: Address | unde
     await handleAuth(error);
     if (error instanceof LaravelError && error.status === 422) {
       const fields = error.payload.errors ?? {};
+      if (fields.total) return { error: copy.nonPositiveTotal };
       if (fields.address_id || fields.expected_address_token) return addressChanged();
       if (fields.expected_cart_token || fields.cart || fields.items) return cartChanged();
       if (fields.expected_total || fields.expected_currency) return { error: copy.totalChanged };

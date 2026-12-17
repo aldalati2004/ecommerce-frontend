@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { lineSnapshot } from "@/features/cart/state";
 import { checkoutAction } from "@/features/checkout/actions";
+import { isCheckoutAmount, isPositiveCheckoutTotal } from "@/features/checkout/decimal";
 
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "fixture" }) }) }));
 vi.mock("@/shared/i18n/current-locale", () => ({ getShopLocale: async () => "en" }));
@@ -29,6 +30,40 @@ function form(intent: string) {
   data.set("intent", intent);
   return data;
 }
+
+it("requires a positive decimal only for the final total", () => {
+  expect(isCheckoutAmount("0.00")).toBe(true);
+  for (const value of ["0", "0.00", "000.0000", "-0.01", "0.00001", "1e2", null, 1]) {
+    expect(isPositiveCheckoutTotal(value)).toBe(false);
+  }
+  for (const value of ["1", "0.01", "0.0001", "999999999999.9999"]) {
+    expect(isPositiveCheckoutTotal(value)).toBe(true);
+  }
+});
+
+it.each(["0", "0.00", "-0.01"])("does not offer confirmation for a legacy quote of %s", async total => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json(method)).mockResolvedValueOnce(Response.json({ data: cart }))
+    .mockResolvedValueOnce(Response.json({ ...quote, total, shipping: "0.00" }));
+  vi.stubGlobal("fetch", fetch);
+  const result = await checkoutAction(scope, address, visible, {}, form("review"));
+  expect(result.reviewed).toBeUndefined();
+  expect(result.error).toContain("greater than zero");
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("accepts free shipping but never submits a non-positive saved total to Laravel", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json(method)).mockResolvedValueOnce(Response.json({ data: cart }))
+    .mockResolvedValueOnce(Response.json({ ...quote, total: "20.00", shipping: "0.00" }))
+    .mockResolvedValueOnce(Response.json(method)).mockResolvedValueOnce(Response.json({ data: cart }));
+  vi.stubGlobal("fetch", fetch);
+  const previous = await checkoutAction(scope, address, visible, {}, form("review"));
+  expect(previous.reviewed?.quote.total).toBe("20.00");
+  previous.reviewed!.quote.total = "0.00";
+  const result = await checkoutAction(scope, address, visible, previous, form("place"));
+  expect(result.error).toContain("greater than zero");
+  expect(result.reviewed).toBeUndefined();
+  expect(fetch.mock.calls.some(([url]) => url.endsWith("/saleOrder"))).toBe(false);
+});
 
 it("discards a quote for a different cart even when the reviewed amount is unchanged", async () => {
   const fetch = vi.fn().mockResolvedValueOnce(Response.json(method)).mockResolvedValueOnce(Response.json({ data: cart }))
