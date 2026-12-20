@@ -56,7 +56,8 @@ export function HomeFooter({ scope, locale, categories, stores }: Navigation) {
   </footer>;
 }
 
-export async function CustomerHome({ navigation, token, catalog, header, showcase, children, notice }: {
+export async function CustomerHome({ navigation, token, catalog, header, showcase, children, notice, cart }: {
+  cart?: import("@/features/cart/api").Cart | null;
   navigation: Navigation; token?: string; catalog?: CatalogPage; header: ReactNode; showcase: boolean; children: ReactNode; notice?: ReactNode;
 }) {
   const { scope, locale, categories } = navigation;
@@ -93,13 +94,13 @@ export async function CustomerHome({ navigation, token, catalog, header, showcas
       {highlights.best && <section id="best-sellers" aria-labelledby="best-title">
         <h2 id="best-title">{ar ? "الأكثر مبيعاً" : "Best Sellers"}</h2>
         <div className="product-grid">
-          {best.map(row => <ProductCard key={row.id} variant={row} scope={scope} locale={locale} />)}
+          {best.map(row => <ProductCard key={row.id} variant={row} scope={scope} locale={locale} cart={cart} />)}
         </div>
       </section>}
       {highlights.again && <section id="buy-again" aria-labelledby="again-title">
         <h2 id="again-title">{ar ? "اشترِ مجدداً" : "Buy Again"}</h2>
         <div className="market-again">
-          {again.map(row => <ProductCard key={row.id} variant={row} scope={scope} locale={locale} />)}
+          {again.map(row => <ProductCard key={row.id} variant={row} scope={scope} locale={locale} cart={cart} />)}
         </div>
       </section>}
       {children}

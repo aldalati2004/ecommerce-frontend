@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { AddItemForm } from "@/features/cart/add-item-form";
+import { displayCart } from "@/features/cart/api";
+import { remaining } from "@/features/catalog/details/variants";
 import { moneyLabel } from "@/features/checkout/copy";
 import type { OrderItem } from "@/features/checkout/order-types";
 import type { ShopScope } from "@/shared/api/laravel";
@@ -36,6 +38,7 @@ export async function BuyAgain({ orders, token, scope, locale }: {
   }
   const available = [...products.values()];
   if (!available.some(item => item.available_quantity > 0 || (item.product.variant_count ?? 0) > 1)) return null;
+  const cart = await displayCart(scope, token).catch(() => null);
   const { catalog } = shopMessages(locale);
   const ar = locale === "ar";
   return <section className="account-buy-again" aria-labelledby="buy-again-title">
@@ -43,6 +46,8 @@ export async function BuyAgain({ orders, token, scope, locale }: {
     <ul className="customer-account-card">
       {available.map(variant => {
         const { product, available_quantity: stock } = variant;
+        const line = cart?.items.find(entry => entry.variant?.id === variant.id);
+        const { amount, currency } = variant.price_money.local;
         const href = customerShopHref(scope, "/products/" + product.id, { variant: String(variant.id) });
         return <li key={product.id}>
           <ProductThumbnail sources={photos(variant)} />
@@ -52,7 +57,8 @@ export async function BuyAgain({ orders, token, scope, locale }: {
           </div>
           <strong><bdi dir="ltr">{moneyLabel(variant.price_money.local.amount, variant.price_money.local.currency)}</bdi></strong>
           {product.variant_count !== 1 ? <Link className="button secondary" href={href}>{ar ? "اختر الخيارات" : "Choose options"}</Link>
-            : stock > 0 ? <AddItemForm scope={scope} variantId={variant.id} available={stock} locale={locale} quantityPicker={false} />
+            : stock > 0 ? <AddItemForm item={{ ...scope, productId: product.id, variantId: variant.id, amount: String(amount), currency, inCart: line?.quantity ?? 0 }}
+              available={cart ? remaining(stock, line) : null} locale={locale} quantityPicker={false} />
               : <button className="button secondary" disabled>{catalog.outOfStock}</button>}
         </li>;
       })}

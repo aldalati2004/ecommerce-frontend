@@ -974,6 +974,201 @@ test("customer payment lifecycle from checkout to authenticated invoice and hist
   await expect(status).toHaveText("Awaiting payment");
 });
 
+async function cartAdditionFixture(request: APIRequestContext) {
+  const buyer = setup<string>("token", email("other"));
+  const headers = scoped(buyer);
+  const staff = scoped(setup<string>("token", email("manager")));
+  const units = async () => {
+    const result = await request.get(apiBase + "/Cartuser", { headers });
+    expect(result.status()).toBe(200);
+    return (await result.json()).data.total_quantity as number;
+  };
+  const clear = async () => {
+    if (await units()) expect((await request.delete(apiBase + "/Cartuser", { headers })).status()).toBe(200);
+  };
+  const price = async (value: string) => {
+    const result = await request.put(apiBase + "/updateVariant/" + fixture.variant, { headers: staff, data: { price: value } });
+    expect(result.status()).toBe(200);
+  };
+  await clear();
+  return { buyer, staff, units, clear, price, details: shop + "/products/" + fixture.product + branch + "&variant=" + fixture.variant };
+}
+
+test("branch stock governs additions, one-unit edits and explicit shortage correction", async ({ page, context, request }, info) => {
+  const { buyer, staff, units, clear, details } = await cartAdditionFixture(request);
+  const inventory = apiBase + "/Admininventory";
+  const lookup = await request.get(inventory, { headers: staff, params: { "filter[product_variant_id]": fixture.variant } });
+  expect(lookup.status()).toBe(200);
+  const [record] = (await lookup.json()).data;
+  expect(record.productvariant.product_variant_id).toBe(fixture.variant);
+  const setStock = async (quantity: number) => {
+    const result = await request.put(inventory + "/" + record.id, { headers: staff, data: { quantity } });
+    expect(result.status()).toBe(200);
+  };
+  await context.addCookies([{ name: "shop_customer", value: buyer, domain: "127.0.0.1", path: "/", httpOnly: true }]);
+  const add = page.locator(".pd-form > .pd-add");
+  const increase = page.getByRole("button", { name: "Increase quantity" });
+  const decrease = page.getByRole("button", { name: "Decrease quantity" });
+  const count = page.locator(".cart-count:visible");
+  const input = page.locator(".cart-item-controls input");
+  try {
+    await setStock(20);
+    await page.goto(details);
+    for (let i = 1; i < 13; ++i) await increase.click();
+    await expect(page.locator(".pd-quantity output")).toHaveText("13");
+    await add.click();
+    await expect(count).toHaveText("13");
+    await page.goto(shop + "/cart" + branch);
+    await decrease.click();
+    await expect(input).toHaveValue("12");
+    await expect(count).toHaveText("12");
+    expect(await units()).toBe(12);
+    await page.screenshot({ path: info.outputPath("cart-12.png"), fullPage: true, animations: "disabled" });
+    await page.goto(details);
+    for (let i = 1; i < 8; ++i) await increase.click();
+    await expect(page.locator(".pd-quantity output")).toHaveText("8");
+    await expect(increase).toBeDisabled();
+    await add.click();
+    await expect(count).toHaveText("20");
+    await expect(add).toBeDisabled();
+    await page.goto(shop + branch + "&q=Desk+Lamp");
+    await expect(page.locator(".market-card .add-form button").first()).toBeDisabled();
+    await page.goto(shop + "/cart" + branch);
+    await expect(input).toHaveValue("20");
+    await setStock(9);
+    await decrease.click();
+    await expect(page.locator(".cart-line .basket-warning")).toContainText("Reduce the quantity to 9");
+    await expect(input).toHaveValue("20");
+    await expect(page.locator(".basket-summary button")).toBeDisabled();
+    expect(await units()).toBe(20);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: info.outputPath("cart-shortage.png"), fullPage: true, animations: "disabled" });
+    await decrease.click();
+    await expect(input).toHaveValue("19");
+    await decrease.click();
+    await expect(input).toHaveValue("18");
+    expect(await units()).toBe(20);
+    await input.fill("9");
+    await expect(count).toHaveText("9");
+    expect(await units()).toBe(9);
+    await clear();
+    await page.goto(details);
+    await expect(add).toBeEnabled();
+    await setStock(0);
+    await add.click();
+    await expect(page.locator(".pd-feedback")).toContainText("no longer available");
+    await expect(add).toBeDisabled();
+    expect(await units()).toBe(0);
+  } finally {
+    await setStock(record.quantity);
+    await clear();
+  }
+});
+
+test("price review protects cards in SYP and details in USD before retry", async ({ page, context, baseURL, request }, info) => {
+  const { buyer, units, clear, price, details } = await cartAdditionFixture(request);
+  await context.addCookies([{ name: "shop_customer", value: buyer, domain: "127.0.0.1", path: "/", httpOnly: true }]);
+  try {
+    await page.goto(details);
+    const add = page.locator(".pd-form > .pd-add");
+    await expect(page.locator(".pd-price")).toHaveText(["12.50 USD", "12.50 USD"]);
+    await price("15.00");
+    await add.click();
+    await expect(page.locator(".pd-feedback")).toContainText("price or currency changed");
+    await expect(page.locator(".pd-price")).toHaveText(["15.00 USD", "15.00 USD"]);
+    expect(await units()).toBe(0);
+    await page.screenshot({ path: info.outputPath("review-usd.png"), fullPage: true, animations: "disabled" });
+    await add.click();
+    await expect(page.locator(".pd-in-cart")).toContainText("1");
+    expect(await units()).toBe(1);
+    await context.addCookies([{ name: "ecommerce-shop-locale", value: "ar", url: baseURL! }]);
+    await page.evaluate(() => localStorage.setItem("ecommerce-shop-theme", "dark"));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(shop + "?branch=main&currency=SYP&q=Desk+Lamp");
+    const card = page.locator(".market-card").filter({ hasText: "Fixture Desk Lamp" }).first();
+    const label = card.locator(".market-price");
+    await expect(label).toContainText("SYP");
+    const before = await label.innerText();
+    await price("12.50");
+    await card.locator(".add-form button").click();
+    await expect(card.getByRole("alert")).toContainText("راجع السعر الحالي");
+    await expect(label).not.toHaveText(before);
+    expect(await units()).toBe(1);
+    await card.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("review-syp.png"), animations: "disabled" });
+    await card.locator(".add-form button").click();
+    await expect(page).toHaveURL(/\/cart\?.*currency=SYP/);
+    await expect(page.locator(".cart-count:visible")).toHaveText("2");
+    expect(await units()).toBe(2);
+  } finally {
+    await price("12.50");
+    await clear();
+  }
+});
+
+test("Buy again rechecks price against an existing cart line before adding one unit", async ({ page, context, request }) => {
+  const buyer = setup<string>("token", email("customer"));
+  const headers = scoped(buyer);
+  const staff = scoped(setup<string>("token", email("manager")));
+  const cashier = scoped(setup<string>("token", email("cashier")));
+  const price = async (value: string) => {
+    expect((await request.put(apiBase + "/updateVariant/" + fixture.variant, { headers: staff, data: { price: value } })).status()).toBe(200);
+  };
+  const cash = await apiOrder(request, buyer, fixture.cash);
+  expect((await request.patch(apiBase + "/payments/" + cash.paymentId + "/confirm", {
+    headers: cashier, data: { amount: cash.total, currency_code: "USD" },
+  })).status()).toBe(200);
+  try {
+    const added = await request.post(apiBase + "/Cartuser", { headers, data: { product_variant_id: fixture.variant, quantity: 11 } });
+    expect(added.status()).toBe(201);
+    await context.addCookies([{ name: "shop_customer", value: buyer, domain: "127.0.0.1", path: "/", httpOnly: true }]);
+    await page.goto(shop + "/account" + branch);
+    const item = page.locator(".account-buy-again li").filter({ hasText: "Fixture Desk Lamp" });
+    await expect(item).toContainText("12.50 USD");
+    await price("14.00");
+    await item.locator(".add-form button").click();
+    await expect(item.getByRole("alert")).toContainText("price or currency changed");
+    await expect(item).toContainText("14.00 USD");
+    await expect(page.locator(".cart-count:visible")).toHaveText("11");
+    await item.locator(".add-form button").click();
+    await expect(page).toHaveURL(/\/cart\?/);
+    await expect(page.locator(".cart-count:visible")).toHaveText("12");
+    await expect(page.locator(".cart-item-controls input")).toHaveValue("12");
+    await expect(page.locator(".cart-total:visible")).toContainText("168.00 USD");
+  } finally {
+    await price("12.50");
+    await request.delete(apiBase + "/Cartuser", { headers });
+  }
+});
+
+test("guest price review rejects changes while signing in without duplicating an existing line", async ({ page, context, request }) => {
+  const { buyer, units, clear, price, details } = await cartAdditionFixture(request);
+  try {
+    const result = await request.post(apiBase + "/Cartuser", {
+      headers: scoped(buyer), data: { product_variant_id: fixture.variant, quantity: 11 },
+    });
+    expect(result.status()).toBe(201);
+    await page.goto(details);
+    await page.locator(".pd-form > .pd-add").click();
+    await expect(page.locator(".selection-price")).toContainText("12.50 USD");
+    await price("13.50");
+    await page.getByLabel("Email address", { exact: true }).fill(email("other"));
+    await page.locator('input[name="password"]').fill(password);
+    await page.locator("form.auth-form button.primary").click();
+    await expect(page.locator(".selection-issue")).toContainText("price or currency changed");
+    await expect(page.locator(".pd-price")).toHaveText(["13.50 USD", "13.50 USD"]);
+    expect((await context.cookies()).some(c => c.name === "shop_pending_item")).toBe(false);
+    expect(await units()).toBe(11);
+    await page.locator(".pd-form > .pd-add").click();
+    await expect(page.locator(".pd-in-cart")).toContainText("12");
+    await page.reload();
+    expect(await units()).toBe(12);
+  } finally {
+    await price("12.50");
+    await clear();
+  }
+});
+
 test("guest selection is resumed once after sign-in in the same branch", async ({ page, context, request }) => {
   const headers = scoped(setup<string>("token", email("other")));
   const cart = async () => (await (await request.get(apiBase + "/Cartuser", { headers })).json()).data;

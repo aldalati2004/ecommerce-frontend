@@ -9,7 +9,7 @@ import { attributes, choose, dimensions, matches, swatch } from "./variants";
 import { Gallery } from "./gallery";
 import { Availability, Purchase } from "./purchase";
 
-export type Option = ProductOption & { productId: number; limit: number; inCart: number };
+export type Option = ProductOption;
 
 export function ProductView({ options, initialId, name, category, brand, locale, description, scope, fulfillment, cartReady }: {
   options: Option[]; initialId?: number; name: string; category: string | null; brand: string | null;

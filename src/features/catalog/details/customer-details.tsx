@@ -21,7 +21,8 @@ type Product = {
   category?: { name: string; is_active?: boolean } | null;
 };
 
-async function Related({ navigation: { scope, locale }, categoryId, productId }: {
+async function Related({ navigation: { scope, locale }, categoryId, productId, cart }: {
+  cart?: Cart | null;
   navigation: Navigation; categoryId: number; productId: number;
 }) {
   const query = new URLSearchParams({
@@ -41,7 +42,7 @@ async function Related({ navigation: { scope, locale }, categoryId, productId }:
     <h2 id="pd-related-title">{locale === "ar" ? "منتجات مشابهة" : "Related Products"}</h2>
     <div className="product-grid">
       {[...products.values()].map(variant =>
-        <ProductCard key={variant.product.id} variant={variant} scope={scope} locale={locale} />)}
+        <ProductCard key={variant.product.id} variant={variant} scope={scope} locale={locale} cart={cart} />)}
     </div>
   </section>;
 }
@@ -69,7 +70,7 @@ export async function CustomerDetails({ navigation, header, productId, variants,
     const photos = [variant.product.image_url, ...(variant.product.image_urls ?? [])].map(productImageUrl);
     return {
       id: variant.id, productId, sku: latinDigits(variant.sku || ""), quantity: variant.available_quantity ?? 0,
-      price: moneyLabel(amount, currency), inCart: line?.quantity ?? 0,
+      price: moneyLabel(amount, currency), amount: String(amount), currency, inCart: line?.quantity ?? 0,
       limit: cart || !navigation.signedIn ? remaining(variant.available_quantity, line) : 0,
       photos: [...new Set(photos.filter((photo): photo is string => !!photo))],
       specs: (variant.specifications ?? []).filter(spec => spec.name?.trim() && spec.value?.trim())
@@ -97,7 +98,7 @@ export async function CustomerDetails({ navigation, header, productId, variants,
           options={options} initialId={initialId} scope={scope} locale={locale} cartReady={!!cart || !navigation.signedIn}
           fulfillment={<Suspense fallback={null}><ProductFulfillment scope={scope} locale={locale} /></Suspense>} />
         {categoryId ? <Suspense fallback={null}>
-          <Related navigation={navigation} productId={productId} categoryId={categoryId} />
+          <Related navigation={navigation} productId={productId} categoryId={categoryId} cart={navigation.signedIn ? cart ?? null : undefined} />
         </Suspense> : null}
       </> : <section className="empty">
         <h1>{ar ? "هذا المنتج غير متاح حالياً" : "This product is unavailable"}</h1>

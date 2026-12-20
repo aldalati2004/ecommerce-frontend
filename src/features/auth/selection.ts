@@ -5,6 +5,7 @@ import type { ShopLocale } from "@/shared/i18n/locale";
 import type { PendingItem } from "./session";
 
 const reasons = {
+  cartChanged: ["تغيّرت الكمية الموجودة في سلّتك. راجعها قبل إضافة المزيد.", "The quantity in your cart changed. Review it before adding more."],
   expired: ["انتهت مهلة الاختيار أو أُلغي عند تغيير المتجر أو الفرع أو العملة. اختر المنتج من جديد.", "Your selection expired or was cleared by a store, branch or currency change. Choose the product again."],
   replaced: ["استُبدل اختيار هذه الصفحة باختيار أحدث. راجع المنتج قبل إضافته.", "A newer selection replaced this one. Review the product before adding it."],
   changed: ["تغيّر سعر الصنف أو عملته. راجع السعر الحالي قبل الإضافة.", "The price or currency changed. Review the current price before adding this item."],

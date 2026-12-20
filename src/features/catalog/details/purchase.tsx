@@ -25,7 +25,10 @@ export function Purchase({ option, scope, locale, cartReady }: {
   const { limit, quantity: stock, price } = option;
   const [count, setCount] = useState(1);
   const quantity = Math.max(1, Math.min(count, limit));
-  const [result, submit, pending] = useActionState(addSelection.bind(null, scope, option.id, option.productId, price), {});
+  const [result, submit, pending] = useActionState(addSelection.bind(null, {
+    ...scope, variantId: option.id, productId: option.productId, amount: option.amount,
+    currency: option.currency, inCart: option.inCart,
+  }), {});
   const action = useRef<HTMLButtonElement>(null);
   const message = useRef<HTMLDivElement>(null);
   const [offscreen, setOffscreen] = useState(false);

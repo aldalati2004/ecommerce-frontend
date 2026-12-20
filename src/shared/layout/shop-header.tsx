@@ -5,7 +5,7 @@ import { accountCopy } from "@/features/account/copy";
 import { customerProfile, unreadNotifications } from "@/features/account/data";
 import { customerShopHref, type AccountView } from "@/features/account/navigation";
 import { customerCookie } from "@/features/auth/session";
-import { getCart } from "@/features/cart/api";
+import { displayCart } from "@/features/cart/api";
 import type { CatalogCategory } from "@/features/catalog/categories";
 import { shopHref } from "@/features/store-context/navigation";
 import type { ShopScope } from "@/shared/api/laravel";
@@ -38,7 +38,7 @@ export async function ShopHeader({ scope, name, signedIn, locale, search, cartQu
   const token = requestedScope ? (await cookies()).get(customerCookie)?.value : undefined;
   const [profile, loadedCount, unread] = requestedScope && token ? await Promise.all([
     customerProfile(token, requestedScope.store, requestedScope.branch, requestedScope.currency ?? "USD").catch(() => null),
-    cartQuantity === undefined ? getCart(requestedScope, token).then((cart) => cart.total_quantity).catch(() => undefined) : cartQuantity,
+    cartQuantity === undefined ? displayCart(requestedScope, token).then((cart) => cart.total_quantity).catch(() => undefined) : cartQuantity,
     unreadCount === undefined ? unreadNotifications(requestedScope, token) : unreadCount,
   ]) : [null, cartQuantity, null];
   const customerScope = profile ? requestedScope : undefined;

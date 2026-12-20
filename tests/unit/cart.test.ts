@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Cart, CartItem } from "@/features/cart/api";
 import { cartRequest } from "@/features/cart/mutations";
-import { availability, canProceed, cartSnapshot, matchesCartToken, quantityValue } from "@/features/cart/state";
+import { availability, canProceed, cartSnapshot, matchesCartToken, quantityValue, stepQuantity } from "@/features/cart/state";
 
 function money(amount: string) {
   return { amount, currency: "USD", formatted: amount + " USD" };
@@ -32,6 +32,18 @@ describe("customer cart", () => {
       expect(quantityValue(text, 10)).toBe("invalid");
       expect(cartRequest("update", 1, 21, text)).toBeNull();
     }
+  });
+  it("steps by one even above stock, keeping an excessive draft out of checkout", () => {
+    expect(stepQuantity(13, -1, 20)).toBe(12);
+    expect(stepQuantity(13, -1, 9)).toBe(12);
+    expect(stepQuantity(12, -1, 9)).toBe(11);
+    expect(stepQuantity(13, 1, 9)).toBe(13);
+    expect(stepQuantity(19, 1, 20)).toBe(20);
+    expect(stepQuantity(20, 1, 20)).toBe(20);
+    expect(stepQuantity(1, -1, 20)).toBe(1);
+    expect(canProceed(cart({ ...item(1, 13), max_quantity: 9 }))).toBe(false);
+    for (const value of [9, 10, 11, 13, 19, 20]) expect(quantityValue(String(value), 20)).toBe(value);
+    expect(quantityValue("21", 20)).toBe("excess");
   });
   it("keeps stock issues distinct from a display ceiling", () => {
     expect(availability(item(1))).toBe("low");

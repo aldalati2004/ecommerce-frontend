@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { customerShopHref } from "@/features/account/navigation";
-import { getCart } from "@/features/cart/api";
+import { getCart, type Cart } from "@/features/cart/api";
 import { moneyLabel } from "@/features/checkout/copy";
 import { ContextControl } from "@/features/store-context/context-control";
 import type { StoreOption } from "@/features/store-context/context-picker";
@@ -60,7 +60,7 @@ function Chips({ state, locale, scope, categories, brands }: Controls) {
   </div>;
 }
 
-async function Results({ invalid, ...props }: Controls & { invalid: boolean }) {
+async function Results({ invalid, cart, ...props }: Controls & { invalid: boolean; cart?: Cart | null }) {
   const { scope, locale, state, categories, unit } = props;
   const ar = locale === "ar";
   const { catalog } = shopMessages(locale);
@@ -94,7 +94,7 @@ async function Results({ invalid, ...props }: Controls & { invalid: boolean }) {
       <Chips {...props} />
       {data.length ? <div className="product-grid">
         {data.map(variant => <ProductCard key={variant.product.id} variant={variant} locale={locale} scope={scope}
-          page={meta.current_page} brandLabel={brands?.get(variant.product.id)} />)}
+          page={meta.current_page} brandLabel={brands?.get(variant.product.id)} cart={cart} />)}
       </div> : <div className="discovery-empty">
         <svg aria-hidden="true" width="52" height="52" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <circle cx="13" cy="13" r="10" /><path d="m21 21 8 8M9 13h8" />
@@ -131,7 +131,7 @@ export async function SearchPage({ locale, scope, params, unit, token, stores, b
       currencies={currencies} resultsQuery={searchQuery(state)} />} />;
   return <CustomerHome header={header} navigation={navigation} token={token} showcase={false}>
     <Suspense fallback={<ResultsSkeleton locale={locale} />}>
-      <Results scope={scope} locale={locale} unit={unit} categories={categories} brands={brands} state={state} invalid={invalid} />
+      <Results scope={scope} locale={locale} unit={unit} categories={categories} brands={brands} state={state} invalid={invalid} cart={token ? cart : undefined} />
     </Suspense>
   </CustomerHome>;
 }

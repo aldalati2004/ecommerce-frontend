@@ -9,12 +9,18 @@ export function quantityValue(text: string, max: number) {
   return value > max ? "excess" : value;
 }
 
+// An overstock draft stays local until the customer reduces it to a valid quantity.
+export function stepQuantity(current: number, delta: number, stock: number) {
+  if (delta > 0) return current >= stock ? current : current + 1;
+  return Math.max(1, current - 1);
+}
+
 export function availability(item: CartItem) {
   if (!item.product || !item.variant || item.max_quantity === null ||
     item.issues.some(issue => issue.code === "unavailable")) return "unavailable";
   if (!item.variant.stock.in_stock || item.max_quantity <= 0 ||
     item.issues.some(issue => issue.code === "out_of_stock")) return "soldOut";
-  if (item.issues.some(issue => issue.code === "quantity_exceeds_stock")) return "short";
+  if (item.quantity > item.max_quantity || item.issues.some(issue => issue.code === "quantity_exceeds_stock")) return "short";
   if (item.issues.length) return "review";
   return item.variant.stock.low_stock ? "low" : "ready";
 }

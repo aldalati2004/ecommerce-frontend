@@ -3,15 +3,11 @@ import type { ProductOption } from "../product-options";
 
 type Line = Pick<Cart["items"][number], "quantity" | "max_quantity">;
 
-// Laravel config/cart.php default. Only existing cart lines expose the configured ceiling.
-export function lineCapacity(line?: Line) {
-  return line ? Math.max(0, (line.max_quantity ?? 0) - line.quantity) : 10;
-}
-
 // A variant can exist in the store without an inventory row in this branch.
 export function remaining(stock: number | null | undefined, line?: Line) {
   if (!stock || !Number.isSafeInteger(stock) || stock < 1) return 0;
-  return Math.max(0, Math.min(stock - (line?.quantity ?? 0), lineCapacity(line)));
+  if (!line) return stock;
+  return Math.max(0, Math.min(stock, line.max_quantity ?? 0) - line.quantity);
 }
 
 export type Choice = Pick<ProductOption, "id" | "specs">;

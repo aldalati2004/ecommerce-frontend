@@ -200,7 +200,7 @@ export async function Catalog({ storeSlug, productId, searchParams }: {
       {catalog.data.length ? (
         <div className="product-grid">
           {catalog.data.map((variant) =>
-            <CustomerCard page={catalog.meta.current_page} key={variant.id} variant={variant} scope={scope} locale={locale} />)}
+            <CustomerCard page={catalog.meta.current_page} key={variant.id} variant={variant} scope={scope} locale={locale} cart={token ? cart ?? null : undefined} />)}
         </div>
       ) : <p className="empty">{search ? copy.noMatches : copy.noStock}</p>}
       {catalog.meta.last_page > 1 && (
@@ -224,7 +224,7 @@ export async function Catalog({ storeSlug, productId, searchParams }: {
   const identity = [scope.store, scope.branch, currency, locale, search, categoryId, page, sort, stock].join(":");
   return <CustomerDrawerProvider>
     <Suspense key={identity} fallback={<HomeSkeleton locale={locale} />}>
-      <CustomerHome navigation={navigation} token={token} header={header} notice={notice} catalog={catalog} showcase={showHero}>
+      <CustomerHome navigation={navigation} token={token} header={header} notice={notice} catalog={catalog} cart={token ? cart ?? null : undefined} showcase={showHero}>
         {listing}
       </CustomerHome>
     </Suspense>

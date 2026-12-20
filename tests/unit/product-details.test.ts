@@ -40,8 +40,11 @@ describe("customer product options", () => {
     expect(remaining(null, { quantity: 1, max_quantity: 10 })).toBe(0);
   });
 
-  it("respects stock, configured line ceilings and existing quantities", () => {
-    expect(remaining(18)).toBe(10);
+  it("uses branch stock without a display ceiling and subtracts only the selected line", () => {
+    expect(remaining(18)).toBe(18);
+    for (const quantity of [9, 10, 11, 13, 19, 20, 21]) {
+      expect(remaining(20, { max_quantity: 20, quantity })).toBe(Math.max(0, 20 - quantity));
+    }
     expect(remaining(3)).toBe(3);
     expect(remaining(0)).toBe(0);
     expect(remaining(12, { max_quantity: 5, quantity: 3 })).toBe(2);

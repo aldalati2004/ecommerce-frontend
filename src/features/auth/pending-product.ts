@@ -1,7 +1,7 @@
 import "server-only";
 import type { CatalogPage, CatalogVariant } from "@/features/catalog/catalog";
 import { remaining } from "@/features/catalog/details/variants";
-import { getCart, sendCartAddition } from "@/features/cart/api";
+import { additionIssue, getCart, sendCartAddition } from "@/features/cart/api";
 import { laravel, LaravelError } from "@/shared/api/laravel";
 import { checkSelection, type SelectionIssue } from "./selection";
 import type { PendingItem } from "./session";
@@ -28,9 +28,10 @@ export async function resumeAddition(item: PendingItem, token: string): Promise<
   const line = cart.items.find(entry => entry.variant?.id === item.variantId);
   if (item.quantity > remaining(row.available_quantity, line)) return "stock";
   try {
-    await sendCartAddition(item, token);
+    // checkSelection matched this exact quote to the price saved before authentication.
+    await sendCartAddition({ ...item, amount: String(row.price_money.local.amount), inCart: line?.quantity ?? 0 }, item.quantity, token);
   } catch (error) {
     if (error instanceof LaravelError && error.status === 401) throw error;
-    return error instanceof LaravelError && [404, 409, 422].includes(error.status) ? "stock" : "check";
+    return error instanceof LaravelError && [404, 409, 422].includes(error.status) ? additionIssue(error) : "check";
   }
 }

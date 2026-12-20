@@ -7,7 +7,7 @@ import type { ShopScope } from "@/shared/api/laravel";
 import { displayQuantity, latinDigits, type ShopLocale } from "@/shared/i18n/locale";
 import { shopMessages } from "@/shared/i18n/messages";
 import type { CartItem, CartMoney } from "./api";
-import { availability, quantityValue } from "./state";
+import { availability, quantityValue, stepQuantity } from "./state";
 
 export function Amount({ value }: { value: CartMoney }) {
   return <bdi dir="ltr">{moneyLabel(value.amount, value.currency)}</bdi>;
@@ -38,7 +38,7 @@ export function CartLine({ item, brand, scope, locale, draft, edit, remove, lock
   const image = <CatalogImage source={product?.image_url ?? null} name="" width={168} height={168} />;
   const text = draft?.text ?? String(quantity);
   const parsed = quantityValue(text, max ?? 0);
-  const current = typeof parsed === "number" ? parsed : quantity;
+  const current = parsed === "invalid" ? quantity : Number(text);
   const limit = max && displayQuantity(max, locale);
   const warning = draft && parsed === "invalid" ? cart.invalidQuantity
     : draft && parsed === "excess" ? (ar ? "الكمية المطلوبة تتجاوز الحد المتاح لهذا الصنف. الحد الأقصى " : "Quantity exceeds the available limit. Maximum ") + limit
@@ -52,9 +52,9 @@ export function CartLine({ item, brand, scope, locale, draft, edit, remove, lock
   function step(delta: number) {
     if (!max) return;
     edit(previous => {
-      const value = previous?.id === item.id ? quantityValue(previous.text, max) : quantity;
+      const value = previous?.id === item.id ? quantityValue(previous.text, Number.MAX_SAFE_INTEGER) : quantity;
       const start = typeof value === "number" ? value : quantity;
-      return selection(Math.min(max, Math.max(1, start + delta)));
+      return selection(stepQuantity(start, delta, max));
     });
   }
   return <article className="cart-line" aria-labelledby={"cart-name-" + item.id}>
