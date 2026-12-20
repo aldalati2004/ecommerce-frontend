@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import type { ShopScope } from "@/shared/api/laravel";
 import type { ShopLocale } from "@/shared/i18n/locale";
 import { useRetryDelay } from "@/features/auth/use-retry-delay";
-import { readPaymentRevision, sendTransferReference } from "./actions";
+import { readPaymentRevision, sendTransferReference, type ReferenceResult } from "./actions";
 import { checkoutCopy, moneyLabel } from "./copy";
 
 type PaymentProps = { scope: ShopScope; orderId: number; locale: ShopLocale };
@@ -116,16 +116,55 @@ export function ReceivingQr({ src, locale }: { src: string | null; locale: ShopL
   </>;
 }
 
-export function TransferForm({ scope, orderId, locale, previous = null }: PaymentProps & { previous?: string | null }) {
+export function TransferForm({ scope, orderId, locale, previous, editable }: PaymentProps & {
+  previous: string | null; editable: boolean;
+}) {
   const copy = checkoutCopy(locale);
-  const [state, submit, pending] = useActionState(sendTransferReference.bind(null, scope, orderId, previous), {});
+  const router = useRouter();
+  // Keep the editor mounted when polling replaces a reference or closes the payment.
+  // A draft based on null is distinct from a form that has not been opened yet.
+  const [edit, setEdit] = useState<{ previous: string | null } | "conflict" | null>(null);
+  const begin = () => setEdit(current => current ?? { previous });
+  if (edit && edit !== "conflict" && (!editable || edit.previous !== previous)) {
+    setEdit("conflict");
+  }
+  if (edit === "conflict") return <div className="notice error" role="alert" data-reference-conflict>
+    <p>{copy.referenceConflict}</p>
+    {editable && <button className="button secondary" type="button" onClick={() => setEdit(null)}>{copy.reviewReference}</button>}
+  </div>;
+  if (!editable) return null;
+
+  const form = <ReferenceInput scope={scope} orderId={orderId} locale={locale}
+    expected={edit ? edit.previous : previous} begin={begin} finish={conflict => {
+      setEdit(conflict ? "conflict" : null);
+      router.refresh();
+    }} />;
+  if (previous === null) return form;
+  const ar = locale === "ar";
+  return <details key={previous} className="payment-correction" onToggle={event => { if (event.currentTarget.open) begin(); }}>
+    <summary>{ar ? "تصحيح رقم الحوالة" : "Correct transfer reference"}</summary>
+    <p className="muted">{ar ? "أرسل رقماً جديداً فقط إذا أخطأت في كتابة الرقم السابق. سيحلّ الرقم الجديد محلّه."
+      : "Only correct a typing mistake. The new reference will replace your previous one."}</p>
+    {form}
+  </details>;
+}
+
+function ReferenceInput({ scope, orderId, locale, expected, begin, finish }: PaymentProps & {
+  expected: string | null; begin: () => void; finish: (conflict: boolean) => void;
+}) {
+  const copy = checkoutCopy(locale);
+  const [state, submit, pending] = useActionState(async (_: ReferenceResult, data: FormData) => {
+    const result = await sendTransferReference(scope, orderId, expected, data);
+    if (result.saved || result.conflict) finish(!!result.conflict);
+    return result;
+  }, {});
   const waiting = useRetryDelay(state.retryAt);
   const [value, setValue] = useState("");
-  const blocked = pending || waiting || !!state.uncertain;
+  const blocked = pending || waiting || !!state.uncertain || !!state.saved || !!state.conflict;
   return <form action={submit} className="auth-form payment-reference" aria-busy={pending}>
     <label>{copy.reference}
       <input name="transfer_reference" dir="ltr" autoCapitalize="characters" spellCheck={false} maxLength={100}
-        value={value} onChange={(event) => setValue(event.currentTarget.value)} readOnly={blocked}
+        value={value} onFocus={begin} onChange={(event) => { begin(); setValue(event.currentTarget.value); }} readOnly={blocked}
         aria-invalid={!!state.error} aria-describedby={state.error ? "reference-error" : undefined} required />
     </label>
     {state.error && <p className="notice error" id="reference-error" role="alert">{state.error}</p>}

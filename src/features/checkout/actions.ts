@@ -211,10 +211,10 @@ export async function readPaymentRevision(scope: ShopScope, orderId: number, sha
   }
 }
 
-type ReferenceResult = { error?: string; uncertain?: boolean; retryAt?: number };
+export type ReferenceResult = { error?: string; uncertain?: boolean; retryAt?: number; conflict?: boolean; saved?: boolean };
 
 export async function sendTransferReference(scope: ShopScope, orderId: number, previousReference: string | null,
-  _: ReferenceResult, form: FormData): Promise<ReferenceResult> {
+  form: FormData): Promise<ReferenceResult> {
   const token = await customerToken(scope);
   if (!Number.isSafeInteger(orderId) || orderId < 1) notFound();
   const locale = await getShopLocale();
@@ -225,18 +225,20 @@ export async function sendTransferReference(scope: ShopScope, orderId: number, p
   const reference = value.toUpperCase();
   const path = "my-orders/" + orderId + "/sham-cash";
   try {
-    // Don't overwrite a reference changed in another tab or retry a write with an unknown outcome.
-    const current = await laravel<ShamCashState>(path, { scope, token });
-    if (current.transfer_reference === previousReference && referenceAllowed(current)) {
-      if (current.transfer_reference === reference) {
-        return { error: ar ? "أرسلت رقم الحوالة هذا من قبل." : "This reference has already been submitted." };
-      }
-      await laravel(path + "/reference", { scope, token, body: { transfer_reference: reference } });
+    if (previousReference === reference) {
+      const current = await laravel<ShamCashState>(path, { scope, token });
+      if (current.transfer_reference !== previousReference || !referenceAllowed(current)) return { conflict: true };
+      return { error: ar ? "أرسلت رقم الحوالة هذا من قبل." : "This reference has already been submitted." };
     }
+    // Laravel compares this exact baseline under both locks, including null on first submission.
+    await laravel(path + "/reference", { scope, token, body: {
+      transfer_reference: reference, expected_transfer_reference: previousReference,
+    } });
   } catch (error) {
     await handleAuth(error);
     if (error instanceof LaravelError) {
       if (error.status === 404) notFound();
+      if (error.status === 409) return { conflict: true };
       if (error.status === 429) return { error: ar ? "انتظر قبل المحاولة مجدداً." : "Wait before retrying.", retryAt: error.retryAt };
       if (error.status === 422) {
         const message = error.payload.errors?.transfer_reference?.[0];
@@ -249,7 +251,7 @@ export async function sendTransferReference(scope: ShopScope, orderId: number, p
     return { uncertain: true, error: ar ? "تعذّر تأكيد الإرسال. أعد تحميل الصفحة للتحقق من الحالة قبل المحاولة مجدداً."
       : "Submission could not be confirmed. Reload to check the status before retrying." };
   }
-  redirect(customerShopHref(scope, "/orders/" + orderId));
+  return { saved: true };
 }
 
 export async function chooseCashForOrder(scope: ShopScope, orderId: number, methodId: number, expected: string,

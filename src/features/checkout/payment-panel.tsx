@@ -67,16 +67,11 @@ export function PaymentPanel({ order, transfer, scope, locale, cashId }: {
           </ol>
         </div>
       </div>
-      <TransferForm {...props} />
     </>}
     {state === "awaiting_verification" && <p className="payment-note" role="status">{copy.reviewing} {ar
       ? "الحوالة قيد التحقق. لا تحوّل المبلغ مرة أخرى." : "Verification is in progress. Do not transfer again."}</p>}
-    {correct && transfer?.transfer_reference && <details className="payment-correction">
-      <summary>{ar ? "تصحيح رقم الحوالة" : "Correct transfer reference"}</summary>
-      <p className="muted">{ar ? "أرسل رقماً جديداً فقط إذا أخطأت في كتابة الرقم السابق. سيحلّ الرقم الجديد محلّه."
-        : "Only correct a typing mistake. The new reference will replace your previous one."}</p>
-      <TransferForm {...props} previous={transfer.transfer_reference} />
-    </details>}
+    {sham && <TransferForm key={order.id} {...props} editable={complete || correct}
+      previous={transfer?.transfer_reference ?? null} />}
     {review && !cancelled && <div className="notice error transfer-review" role="status">
       <strong>{latinDigits(review.message)}</strong>
       <dl className="receipt-metadata">

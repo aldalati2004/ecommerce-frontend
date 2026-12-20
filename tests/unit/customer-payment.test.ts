@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ShamCashState } from "@/features/checkout/order-types";
-import { confirmedAmount, paymentView, referenceAllowed } from "@/features/checkout/payment-state";
+import { confirmedAmount, paymentRevision, paymentView, referenceAllowed } from "@/features/checkout/payment-state";
 
 const payment = {
   payment_method_code: "sham_cash", payment_method_name: "Sham Cash", payment_method: null,
@@ -12,6 +12,13 @@ const transfer: ShamCashState = {
 };
 
 describe("customer payment states", () => {
+  it("detects corrections during polling even while verification is still pending", () => {
+    const pending = { ...transfer, transfer_reference: "A1", verification_status: "awaiting_verification" };
+    const revision = paymentRevision(null, pending);
+    expect(paymentRevision(null, { ...pending })).toBe(revision);
+    expect(paymentRevision(null, { ...pending, transfer_reference: "A2" })).not.toBe(revision);
+    expect(paymentRevision(null, { ...pending, verification_status: "paid" })).not.toBe(revision);
+  });
   it("does not count the invoice amount as collected before confirmation", () => {
     expect(confirmedAmount(payment)).toBe("0");
     expect(confirmedAmount({ ...payment, status: "failed" })).toBe("0");

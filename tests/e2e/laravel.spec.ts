@@ -974,6 +974,87 @@ test("customer payment lifecycle from checkout to authenticated invoice and hist
   await expect(status).toHaveText("Awaiting payment");
 });
 
+for (const locale of ["en", "ar"] as const) {
+  test("Sham Cash conflict across customer tabs and staff review (" + locale + ")", async ({ page, context, request, baseURL }, info) => {
+    const buyer = setup<string>("token", email("customer"));
+    const headers = scoped(buyer);
+    const { orderId, paymentId, total } = await apiOrder(request, buyer, fixture.sham);
+    const url = shop + "/orders/" + orderId + branch;
+    const endpoint = apiBase + "/my-orders/" + orderId + "/sham-cash";
+    const current = async () => {
+      const state = await request.get(endpoint, { headers });
+      expect(state.status()).toBe(200);
+      return state.json();
+    };
+    const first = "FIRST-" + orderId;
+    const updated = "CORRECT-" + orderId;
+    const stale = "STALE-" + orderId;
+    await context.addCookies([
+      { name: "shop_customer", value: buyer, domain: "127.0.0.1", path: "/", httpOnly: true },
+      { name: "ecommerce-shop-locale", value: locale, url: baseURL! },
+    ]);
+    if (locale === "ar") {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.addInitScript(() => localStorage.setItem("ecommerce-shop-theme", "dark"));
+      expect((await request.post(endpoint + "/reference", {
+        headers, data: { transfer_reference: first, expected_transfer_reference: null },
+      })).status()).toBe(200);
+    }
+    const other = await context.newPage();
+    const draft = async (tab: Page, value: string, correction = true) => {
+      if (correction) await tab.locator(".payment-correction summary").click();
+      await tab.locator(".payment-reference input").fill(value);
+    };
+    const send = (tab: Page) => tab.locator(".payment-reference button[type=submit]").click();
+    const warning = page.locator("[data-reference-conflict]");
+    await other.goto(url);
+    await page.goto(url);
+    await draft(page, stale, locale === "ar");
+    const winner = locale === "ar" ? updated : first;
+    await draft(other, winner, locale === "ar");
+    await send(other);
+    await expect(other.locator(".payment-finances")).toContainText(winner);
+    await expect(other.locator("[data-reference-conflict]")).toHaveCount(0);
+    await page.bringToFront();
+    // The first form submits an explicit null. The correction stays open through a real poll.
+    if (locale === "en") await send(page);
+    await expect(warning).toContainText(locale === "ar" ? "لم يُحفظ تعديلك" : "Your edit was not saved", { timeout: 35000 });
+    await expect(page.locator(".payment-finances")).toContainText(winner);
+    await expect(page.locator(".payment-reference")).toHaveCount(0);
+    expect(await current()).toMatchObject({ transfer_reference: winner, verification_status: "awaiting_verification", invoice: null });
+    await page.locator(".order-payment").screenshot({ path: info.outputPath("conflict-" + locale + ".png"), animations: "disabled" });
+
+    await warning.getByRole("button").click();
+    await draft(page, stale);
+    if (locale === "en") {
+      // Another customer tab corrects the number before this tab submits its own correction.
+      await draft(other, updated);
+      await send(other);
+      await expect(other.locator(".payment-finances")).toContainText(updated);
+      await send(page);
+      await expect(warning).toBeVisible();
+      await expect(page.locator(".payment-finances")).toContainText(updated);
+      expect(await current()).toMatchObject({ transfer_reference: updated, invoice: null });
+      await warning.getByRole("button").click();
+      await draft(page, "REVIEWED-" + orderId);
+      await send(page);
+      await expect(page.locator(".payment-finances")).toContainText("REVIEWED-" + orderId);
+      await expect(warning).toHaveCount(0);
+    } else {
+      const cashier = setup<string>("token", email("cashier"));
+      expect((await request.patch(apiBase + "/payments/" + paymentId + "/confirm", {
+        headers: scoped(cashier), data: { amount: total, currency_code: "USD", transfer_reference: updated },
+      })).status()).toBe(200);
+      await send(page);
+      await expect(warning).toBeVisible();
+      await expect(page.locator("[data-invoice-number]")).toHaveCount(1);
+      await expect(page.locator(".payment-reference, .payment-correction")).toHaveCount(0);
+      await expect(warning.getByRole("button")).toHaveCount(0);
+      expect(await current()).toMatchObject({ transfer_reference: updated, verification_status: "paid" });
+    }
+  });
+}
+
 async function cartAdditionFixture(request: APIRequestContext) {
   const buyer = setup<string>("token", email("other"));
   const headers = scoped(buyer);
