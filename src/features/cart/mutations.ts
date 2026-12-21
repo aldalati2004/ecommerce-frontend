@@ -7,6 +7,6 @@ export function cartRequest(intent: string, itemId: number, variantId: number | 
   }
   if (!Number.isSafeInteger(itemId) || itemId < 1) return null;
   if (intent === "remove" && variantId === null) return { path: "Cartuser/" + itemId, method: "PUT", body: { quantity: 0 } };
-  if (intent !== "update" || typeof quantity !== "string" || !/^\d+$/.test(quantity) || !Number.isSafeInteger(Number(quantity))) return null;
+  if (intent !== "update" || typeof quantity !== "string" || !/^\d+$/.test(quantity) || Number(quantity) < 1 || !Number.isSafeInteger(Number(quantity))) return null;
   return { path: "Cartuser/" + itemId, method: "PUT", body: { quantity: Number(quantity) } };
 }

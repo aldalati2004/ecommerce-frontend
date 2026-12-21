@@ -4,7 +4,7 @@ import { useActionState, useId, useRef, useState } from "react";
 import { checkoutCopy } from "@/features/checkout/copy";
 import type { Address } from "@/features/checkout/types";
 import type { ShopScope } from "@/shared/api/laravel";
-import type { ShopLocale } from "@/shared/i18n/locale";
+import { latinDigits, type ShopLocale } from "@/shared/i18n/locale";
 import { changeAccountPassword, saveAddress, saveProfile, type AccountState } from "./actions";
 import { useRetryDelay } from "@/features/auth/use-retry-delay";
 import { accountCopy } from "./copy";
@@ -31,7 +31,8 @@ export function ProfileForm({ scope, locale, profile }: { scope: ShopScope; loca
         { name: "phone", label: copy.phone, autocomplete: "tel", type: "tel", max: 72, required: false }] as const).map(({ name, label, autocomplete, type, max, required }) => {
         const error = state.fieldErrors?.[name];
         return <div key={name} className="account-name-field">
-          <label>{label}<input name={name} type={type} defaultValue={state.values?.[name] ?? profile[name] ?? ""}
+          <label>{label}<input name={name} type={type} defaultValue={name === "phone" ? latinDigits(state.values?.[name] ?? profile[name] ?? "") : state.values?.[name] ?? profile[name] ?? ""}
+            onInput={name === "phone" ? e => { e.currentTarget.value = latinDigits(e.currentTarget.value); } : undefined}
             autoComplete={autocomplete} maxLength={max} dir="auto" required={required} aria-invalid={Boolean(error)}
             aria-describedby={error ? name + "-error" : undefined} /></label>
           {error && <span id={name + "-error"} className="account-field-error" role="alert">{error}</span>}
@@ -43,15 +44,19 @@ export function ProfileForm({ scope, locale, profile }: { scope: ShopScope; loca
   </form>;
 }
 
-export function AddressForm({ scope, locale, address }: { scope: ShopScope; locale: ShopLocale; address?: Address }) {
+export function AddressForm({ scope, locale, address, saveAction = saveAddress, selection }: {
+  scope: ShopScope; locale: ShopLocale; address?: Address; saveAction?: typeof saveAddress;
+  selection?: { payment: number; shipping: number; currency: string };
+}) {
   const copy = checkoutCopy(locale);
-  const [state, submit, pending] = useActionState(saveAddress.bind(null, scope, address?.id ?? null), {});
+  const [state, submit, pending] = useActionState(saveAction.bind(null, scope, address?.id ?? null), {});
   const prefix = useId();
   const fields = [
     ["address_line", copy.addressLine, "street-address"], ["city", copy.city, "address-level2"],
     ["country", copy.country, "country-name"], ["postal_code", copy.postalCode, "postal-code"],
   ] as const;
   return <form className="auth-form account-form" action={submit}>
+    {selection && Object.entries(selection).map(([name, value]) => <input type="hidden" key={name} name={name} value={value} />)}
     {fields.map(([name, label, autocomplete]) => <label key={name}>{label}
       <input name={name} defaultValue={state.values?.[name] ?? address?.[name]} autoComplete={autocomplete} maxLength={255} dir="auto" required
         aria-invalid={!!state.fieldErrors?.[name]} aria-describedby={state.fieldErrors?.[name] ? prefix + name : undefined} />

@@ -6,9 +6,10 @@ import { AddressForm, ConfirmAccountAction, PasswordForm, ProfileForm } from "@/
 import { closeCustomerAccount, removeAddress } from "@/features/account/actions";
 import { expireSession } from "@/features/auth/session-expired";
 import { accountCopy } from "@/features/account/copy";
-import { customerProfile, type AccountInvoice, type OrderSummary } from "@/features/account/data";
-import { AccountIcon, type AccountIconName } from "@/features/account/icons";
-import { accountHref, customerShopHref, type AccountView } from "@/features/account/navigation";
+import { customerProfile, unreadNotifications, type AccountInvoice, type OrderSummary } from "@/features/account/data";
+import { AccountIcon } from "@/features/account/icons";
+import { accountHref, accountLinks, customerShopHref, type AccountView } from "@/features/account/navigation";
+import { BuyAgain } from "@/features/account/buy-again";
 import { RecentOrders } from "@/features/account/recent-orders";
 import { AccountRetry } from "@/features/account/retry";
 import { NotificationInbox, PaymentHistory, type NotificationPage, type PaymentEntry } from "@/features/account/ledger";
@@ -17,27 +18,14 @@ import { customerCookie } from "@/features/auth/session";
 import type { SearchParams } from "@/features/catalog/catalog";
 import { checkoutCopy } from "@/features/checkout/copy";
 import type { Address } from "@/features/checkout/types";
-import { ContextControl } from "@/features/store-context/context-control";
-import type { StoreOption } from "@/features/store-context/context-picker";
 import { displayCurrencyCode, isSlug } from "@/features/store-context/navigation";
 import { laravel, LaravelError, type ShopScope } from "@/shared/api/laravel";
 import { getShopLocale } from "@/shared/i18n/current-locale";
 import { displayDate, displayQuantity, latinDigits, type ShopLocale } from "@/shared/i18n/locale";
-import { ShopHeader } from "@/shared/layout/shop-header";
+import { AccountHeader } from "@/features/account/account-header";
 import { ShopLoading } from "@/shared/layout/shop-loading";
 
 type Props = { params: Promise<{ storeSlug: string }>; searchParams: Promise<SearchParams> };
-
-async function accountContext(scope: ShopScope) {
-  const stores = await laravel<StoreOption[]>("stores");
-  const store = stores.find(({ slug }) => slug === scope.store);
-  if (!store) return null;
-  const [branches, currencies] = await Promise.all([
-    laravel<StoreOption[]>("stores/" + store.id + "/branches"),
-    laravel<{ data: { code: string }[] }>("currencies", { scope }),
-  ]);
-  return { stores, store, branches, currencies: [...new Set(["USD", ...currencies.data.map(({ code }) => code)])] };
-}
 
 function AddressList({ addresses, scope, locale }: { addresses: Address[] | null; scope: ShopScope; locale: ShopLocale }) {
   const copy = accountCopy(locale);
@@ -98,22 +86,23 @@ async function AccountContent({ params, searchParams }: Props) {
     if (failure instanceof LaravelError && failure.status === 401) await expireSession(customerCookie, accountHref(scope, view));
     return null;
   };
-  const [{ profile, error }, addresses, orders, invoices, context, payments, notifications] = await Promise.all([
+  const [{ profile, error }, addresses, orders, invoices, payments, notifications, unread] = await Promise.all([
     customerProfile(token, scope.store, scope.branch, scope.currency)
       .then((profile) => ({ profile, error: null }), (error: unknown) => ({ profile: null, error })),
     view === "overview" || view === "addresses" ? laravel<{ address: Address[] }>("addressuser", options).then((value) => value.address).catch(() => null) : null,
-    view === "overview" ? laravel<OrderSummary[]>("my-orders", options)
-      .then((value) => value.toSorted((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "") || b.id - a.id).slice(0, 3)).catch(() => null) : null,
-    view === "overview" || view === "invoices" ? laravel<AccountInvoice[]>("invoices", options)
+    view === "overview" || view === "payments" ? laravel<OrderSummary[]>("my-orders", options)
+      .then((value) => value.toSorted((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "") || b.id - a.id)).catch(() => null) : null,
+    view === "overview" || view === "invoices" || view === "payments" ? laravel<AccountInvoice[]>("invoices", options)
       .then((value) => value.toSorted((a, b) => (b.issued_at ?? "").localeCompare(a.issued_at ?? "") || b.id - a.id)).catch(() => null) : null,
-    accountContext(scope).catch(() => null),
     view === "payments" ? laravel<{ payment: PaymentEntry[] }>("paymentuser", {
       ...options, validate: (value) => isRecord(value) && Array.isArray(value.payment),
     }).then(({ payment }) => payment).catch(recover) : null,
     view === "notifications" ? laravel<NotificationPage>("notifications?page=" + page, {
       ...options, validate: (value) => isRecord(value) && Array.isArray(value.data) && Number.isSafeInteger(value.unread_count),
     }).catch(recover) : null,
+    view === "notifications" ? null : unreadNotifications(scope, token),
   ]);
+  const unreadCount = notifications?.unread_count ?? unread;
   if (error instanceof LaravelError) {
     if (error.status === 401) await expireSession(customerCookie, accountHref(scope, view));
     if (error.status === 404) notFound();
@@ -123,51 +112,55 @@ async function AccountContent({ params, searchParams }: Props) {
   const copy = accountCopy(locale);
   const deletable = profile?.roles?.some(({ name }) => name === "user")
     && !profile.roles.some(({ name }) => ["admin", "super_admin", "store_staff", "branch_manager", "branch_accountant"].includes(name));
-  const sections: { key: AccountView | "orders"; name: string; href: string; icon: AccountIconName }[] = [
-    { key: "overview", name: copy.overview, href: accountHref(scope), icon: "overview" },
-    { key: "orders", name: copy.orders, href: customerShopHref(scope, "/orders"), icon: "orders" },
-    { key: "addresses", name: copy.addresses, href: accountHref(scope, "addresses"), icon: "addresses" },
-    { key: "invoices", name: copy.invoices, href: accountHref(scope, "invoices"), icon: "invoices" },
-    { key: "payments", name: locale === "ar" ? "المدفوعات" : "Payments", href: accountHref(scope, "payments"), icon: "invoices" },
-    { key: "notifications", name: locale === "ar" ? "الإشعارات" : "Notifications", href: accountHref(scope, "notifications"), icon: "overview" },
-    { key: "profile", name: copy.profile, href: accountHref(scope, "profile"), icon: "profile" },
-  ];
+  const sections = accountLinks(scope, locale);
   const shortcuts = [
     { key: "addresses" as const, label: copy.addresses, detail: addresses === null ? null : copy.addressCount + " · " + displayQuantity(addresses.length, locale) },
-    { key: "invoices" as const, label: copy.invoices, detail: invoices === null ? null : invoices[0] ? copy.lastInvoice + " · " + latinDigits(invoices[0].invoice_number) : copy.noInvoices },
+    { key: "invoices" as const, label: copy.invoices, detail: invoices === null ? null : invoices[0] ? latinDigits(invoices[0].invoice_number) : copy.noInvoices },
     { key: "profile" as const, label: copy.profile, detail: copy.edit },
   ];
 
   return <>
-    <ShopHeader scope={scope} name={context?.store.name} signedIn locale={locale} search={{ value: "" }}
-      context={context && <ContextControl stores={context.stores} branches={context.branches} currencies={context.currencies}
-        scope={scope} section="/account" storeSection="/account" locale={locale} />} />
+    <AccountHeader scope={scope} accountView={view} unreadCount={unreadCount} locale={locale} />
     <main className="shell customer-account" data-view={view} lang={locale} dir={locale === "ar" ? "rtl" : "ltr"}>
       <div className="account-layout">
         <aside className="account-sidebar">
           <div className="account-identity">
             <span className="account-avatar" aria-hidden="true">{initials || <AccountIcon name="profile" />}</span>
             <div className="account-identity-content">
-              <h1>{fullName ? <>{copy.welcome}{locale === "ar" ? "، " : ", "}<bdi>{fullName}</bdi></> : copy.title}</h1>
-              {profile && view !== "profile" && <Link className="text-link" href={accountHref(scope, "profile")}>{copy.edit}</Link>}
+              <h1>{fullName ? <>{copy.welcome}{locale === "ar" ? "، " : ", "}<bdi>{latinDigits(fullName)}</bdi></> : copy.title}</h1>
+              {profile && view !== "profile" && <Link className="text-link" href={accountHref(scope, "profile")}><AccountIcon name="edit" />{copy.edit}</Link>}
             </div>
           </div>
           <nav aria-label={copy.title}>
             {sections.map((section) => <Link key={section.key} href={section.href} aria-current={section.key === view ? "page" : undefined}>
-              <AccountIcon name={section.icon} /><span>{section.name}</span>
+              <AccountIcon name={section.key} /><span>{section.label}</span>
+              {section.key === "notifications" && !!unreadCount && <bdi className="customer-unread">{displayQuantity(unreadCount, locale)}</bdi>}
             </Link>)}
           </nav>
+          <Link className="account-continue" href={customerShopHref(scope)}>
+            <AccountIcon name="shopping" />{copy.continueShopping}<span className="account-link-arrow" aria-hidden="true" />
+          </Link>
         </aside>
         <div className="account-content">
           {view === "overview" && <>
             <RecentOrders orders={orders} scope={scope} token={token} locale={locale} />
-            <nav className="account-shortcuts" aria-label={copy.overview}>
+            <nav className="account-shortcuts" aria-labelledby="account-shortcut-title">
+              <h2 id="account-shortcut-title">{copy.shortcuts}</h2>
               {shortcuts.map((shortcut) => <Link key={shortcut.key} href={accountHref(scope, shortcut.key)} className="account-shortcut">
                 <span className="account-shortcut-icon"><AccountIcon name={shortcut.key} /></span>
-                <span><strong>{shortcut.label}</strong>{shortcut.detail && <small><bdi>{shortcut.detail}</bdi></small>}</span>
+                <span className="account-shortcut-copy">
+                  <strong>{shortcut.label}</strong>
+                  {shortcut.detail && <small>
+                    {shortcut.key === "invoices" && invoices?.length ? copy.lastInvoice + " · " : null}
+                    <bdi>{shortcut.detail}</bdi>
+                  </small>}
+                </span>
                 <span className="account-link-arrow" aria-hidden="true" />
               </Link>)}
             </nav>
+            {orders && <Suspense fallback={null}>
+              <BuyAgain orders={orders} scope={scope} token={token} locale={locale} />
+            </Suspense>}
           </>}
           {view === "profile" && <section className="customer-account-card account-section" aria-labelledby="account-profile-title">
             <h2 id="account-profile-title">{copy.profile}</h2>
@@ -186,7 +179,7 @@ async function AccountContent({ params, searchParams }: Props) {
           </section>}
           {view === "addresses" && <AddressList addresses={addresses} scope={scope} locale={locale} />}
           {view === "invoices" && <InvoiceList invoices={invoices} scope={scope} locale={locale} />}
-          {view === "payments" && <PaymentHistory data={payments} scope={scope} locale={locale} />}
+          {view === "payments" && <PaymentHistory data={payments} scope={scope} token={token} locale={locale} invoices={invoices} orders={orders} page={Number(page)} />}
           {view === "notifications" && <NotificationInbox data={notifications} scope={scope} locale={locale} />}
         </div>
       </div>
@@ -197,4 +190,3 @@ async function AccountContent({ params, searchParams }: Props) {
 export default function AccountPage(props: Props) {
   return <Suspense fallback={<ShopLoading />}><AccountContent {...props} /></Suspense>;
 }
-

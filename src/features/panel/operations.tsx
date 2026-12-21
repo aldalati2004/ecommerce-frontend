@@ -136,6 +136,12 @@ function ActionPanel({ context, moduleKey, actionKey, operation, id, sub, defaul
     (moduleKey === "users" || moduleKey === "addresses" || moduleKey === "team")
     ? removeOwnerRecord.bind(null, context.scope, moduleKey, id, returnHref)
     : performOperation.bind(null, context.area, context.scope, moduleKey, actionKey, id, sub);
+  if (context.branchManager && (actionKey === "shipment" || moduleKey === "notifications")) {
+    return <div className="branch-task">
+      {actionKey === "shipment" && <h3>{t("إدارة الشحن")}</h3>}
+      <OperationForm operation={displayedOperation} defaults={defaults} locale={context.locale} branches={[]} submit={submit} />
+    </div>;
+  }
   return <details className={ownerCreate ? "owner-options owner-primary-action" : "owner-options"} open={expanded || undefined}>
     <summary>{ownerCreate && <PanelIcon name="plus" />}{ownerEdit && <PanelIcon name="edit" />}{t(summary)}</summary>
     <OperationForm operation={displayedOperation} defaults={defaults} locale={context.locale}
@@ -151,7 +157,9 @@ async function Details({ context, module, moduleKey, row, id, historyPage, histo
   const detail = fieldsFor(moduleKey, row, module.columns ?? [], context.area);
   const { locale } = context;
   const t = panelTranslator(locale);
-  const rowActions = Object.entries(module.actions ?? {}).filter(([key, operation]) => operation.record && allowed(context, operation) && !key.startsWith("return-"));
+  const rowActions = Object.entries(module.actions ?? {}).filter(([key, operation]) =>
+    operation.record && allowed(context, operation) && !key.startsWith("return-") &&
+    !(context.branchManager && moduleKey === "notifications" && key === "read" && row.read_at));
   const payment = moduleKey === "payments";
   const order = moduleKey === "orders";
   const recordLabel = order ? "رقم الطلب" : payment ? "سجل الدفعة" : "تفاصيل السجل";
@@ -184,12 +192,16 @@ async function Details({ context, module, moduleKey, row, id, historyPage, histo
     <section className="panel-card work-record-details">
       <h2>{t(recordLabel)} <bdi>#{id}</bdi></h2>
       {highlights.length > 0 && <div className="work-record-highlights"><RecordFields row={detail.record} columns={highlights} moduleKey={moduleKey} locale={locale} /></div>}
-      <RecordFields row={detail.record} columns={detailColumns} moduleKey={moduleKey} locale={locale} />
+      {context.branchManager && moduleKey === "invoices"
+        ? <RecordFields row={{ ...detail.record, status: getField(row, "sale_order.status") }}
+          columns={detailColumns.map(([key, label]) => [key === "sale_order.status" ? "status" : key, label])}
+          moduleKey={moduleKey} locale={locale} />
+        : <RecordFields row={detail.record} columns={detailColumns} moduleKey={moduleKey} locale={locale} />}
       {order && Number(getField(row, "payment.id")) > 0 && allowed(context, modules.payments) && <Link className="text-link"
         href={areaPaths[context.area] + "?" + new URLSearchParams({ ...context.scope, unit: "payments", record: String(getField(row, "payment.id")) })}>{t("عرض الدفعة")}</Link>}
       {order && Number(getField(row, "invoice.id")) > 0 && allowed(context, modules.invoices) && <Link className="text-link"
         href={areaPaths[context.area] + "?" + new URLSearchParams({ ...context.scope, unit: "invoices", record: String(getField(row, "invoice.id")) })}>{t("عرض الفاتورة")}</Link>}
-      {payment && Number(row.sale_order_id) > 0 && allowed(context, modules.orders) && <Link className="text-link"
+      {(payment || (context.branchManager && moduleKey === "invoices")) && Number(row.sale_order_id) > 0 && allowed(context, modules.orders) && <Link className="text-link"
         href={areaPaths[context.area] + "?" + new URLSearchParams({ ...context.scope, unit: "orders", record: String(row.sale_order_id) })}>{t("عرض الطلب")}</Link>}
       {rowActions.map(([key, operation]) => {
         const view = detail.action(key, operation);
@@ -265,7 +277,7 @@ function Filters({ module, context, moduleKey, query, clearHref, reportQuery }: 
     const paymentStatuses = ["pending", "paid", "failed", "cancelled", "refunded"];
     const statuses = moduleKey === "orders" ? orderStatuses : paymentStatuses;
     const options: Option[] | undefined = owner && key === "is_active" ? [["1", t("نعم")], ["0", t("لا")]]
-      : owner && key === "status" ? statuses.map((status) => [status, statusLabel(status, locale)]) : undefined;
+      : (owner || context.branchManager) && key === "status" ? statuses.map((status) => [status, statusLabel(status, locale)]) : undefined;
     const caption = t(owner && key === "search" ? "بحث سريع" : owner && key === "is_active" ? "نشط" : label);
     const compactSearch = compact && key === "search";
     return <label key={key}>
@@ -300,6 +312,7 @@ function Filters({ module, context, moduleKey, query, clearHref, reportQuery }: 
     <input type="hidden" name="unit" value={moduleKey} /><input type="hidden" name="store" value={context.store.slug} /><input type="hidden" name="branch" value={context.branch.slug} />
     {advancedFields}
     <button className="button secondary">{t("تطبيق الفلاتر")}</button>
+    {context.branchManager && query.size > 0 && <Link className="text-link" href={clearHref}>{t("مسح الفلاتر")}</Link>}
   </form>;
 }
 
@@ -394,7 +407,8 @@ async function Unit({ context, module, moduleKey, input }: {
     {input.done === moduleKey && ["users", "team"].includes(moduleKey) && <p className="notice success" role="status">
       {t(moduleKey === "users" ? "تم حذف حساب المستخدم." : "تم فك تعيين الموظف وبقي حسابه موجوداً.")}
     </p>}
-    {actions.length > 0 && <section className="panel-card operation-controls">
+    {actions.length > 0 && !(context.branchManager && moduleKey === "notifications" && listMeta?.unread_count === 0) &&
+      <section className="panel-card operation-controls">
       {actions.map(([key, operation]) => <ActionPanel key={key} context={context} moduleKey={moduleKey} actionKey={key} operation={operation}
         defaults={key === "rename" ? { name: context.store.name } : undefined} />)}
     </section>}
@@ -580,7 +594,7 @@ async function Dashboard({ area, searchParams }: Props) {
     <button className="button secondary">{t("فتح القسم")}</button>
   </form>;
 
-  return <div className="panel-shell" lang={locale} dir={locale === "ar" ? "rtl" : "ltr"}>
+  return <div className="panel-shell" data-branch-manager={context.branchManager || undefined} lang={locale} dir={locale === "ar" ? "rtl" : "ltr"}>
     <aside className="panel-sidebar operations-sidebar">
       <header className="panel-brand"><div><strong>{t(context.label)}</strong><p>{context.store.name}</p></div></header>
       <nav className="panel-nav" aria-label={t("وحدات الإدارة")}>

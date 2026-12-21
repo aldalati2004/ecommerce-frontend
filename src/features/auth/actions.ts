@@ -6,11 +6,12 @@ import { laravel, LaravelError } from "@/shared/api/laravel";
 import { isRecord } from "@/shared/api/http-error";
 import { getShopLocale } from "@/shared/i18n/current-locale";
 import { shopMessages } from "@/shared/i18n/messages";
-import { displayCurrencyCode, shopHref, shopReturn } from "@/features/store-context/navigation";
-import { sendCartAddition } from "@/features/cart/api";
-import { cookieOptions, customerCookie, managerCookie, ownerCookie, ownerPath, pendingItemCookie, pendingSelection, sessionCookieOptions, staffCookie, staffPath, verificationEmailCookie } from "./session";
+import { authPath, formSelection, shopHref, shopReturn } from "@/features/store-context/navigation";
+import { resumeAddition } from "./pending-product";
+import { selectionNotice, type SelectionIssue } from "./selection";
+import { cookieOptions, customerCookie, managerCookie, ownerCookie, ownerPath, pendingItemCookie, pendingSelection, sessionCookieOptions, staffCookie, staffPath, verificationEmailCookie, verificationCooldown, resetCooldown, passwordResetEmailCookie } from "./session";
 
-export type FormState = { error?: string; notice?: string; phoneError?: string; phoneCodeError?: string; retryAt?: number };
+export type FormState = { error?: string; notice?: string; phoneError?: string; phoneCodeError?: string; fields?: Record<string, string>; retryAt?: number };
 
 function field(form: FormData, name: string) {
   const value = form.get(name);
@@ -43,11 +44,15 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
       if (error.status === 403 && error.payload.code === "email_verification_required") {
         const verificationEmail = byPhone ? error.payload.verification_email : email;
         if (!verificationEmail) return { error: auth.signInFailed };
+        if (jar.get(verificationEmailCookie)?.value !== verificationEmail) jar.delete(verificationCooldown);
         jar.set(verificationEmailCookie, verificationEmail, { ...cookieOptions, maxAge: 1800 });
-        redirect("/shop/verify-email");
+        redirect(authPath("/shop/verify-email", form.get("continue"), formSelection(form)));
       }
-      if (error.status === 422 && error.payload.errors?.phone?.[0]) {
-        return { phoneError: error.payload.errors.phone[0] };
+      if (error.status === 422) {
+        const { phone, email, password } = error.payload.errors ?? {};
+        if (phone?.[0]) return { fields: { phone: phone[0] } };
+        if (email?.[0]) return { fields: { email: email[0] } };
+        if (password?.[0]) return { fields: { password: password[0] } };
       }
       if (error.status === 401) return { error: auth.badCredentials };
     }
@@ -69,6 +74,8 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   for (const { name } of [staffLogin.owner, staffLogin.manager, staffLogin.cashier]) {
     if (name !== staffSession?.name) jar.set(name, "", sessionCookieOptions(name, true));
   }
+  jar.delete(verificationCooldown);
+  for (const key of [passwordResetEmailCookie, resetCooldown]) jar.set(key, "", { ...cookieOptions, path: "/shop", maxAge: 0 });
   if (staffSession) {
     const { name, path } = staffSession;
     jar.delete(customerCookie);
@@ -80,21 +87,32 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
 
   jar.set(customerCookie, token, sessionCookieOptions(customerCookie));
   jar.delete(verificationEmailCookie);
-  const item = await pendingSelection();
+  const selection = formSelection(form);
+  const item = selection ? await pendingSelection() : null;
   jar.delete(pendingItemCookie);
-  if (!item) redirect(shopReturn(form.get("continue")) ?? "/shop");
+  if (!selection) redirect(shopReturn(form.get("continue")) ?? "/shop");
+  if (!item || selection !== item.selection) redirect("/shop?issue=" + (item ? "replaced" : "expired"));
 
-  let status = "added";
+  const blocked = field(form, "blocked");
+  let issue: SelectionIssue | undefined;
   try {
-    await sendCartAddition(item, token);
+    issue = selectionNotice(blocked, "en") ? blocked as SelectionIssue : await resumeAddition(item, token);
   } catch (error) {
     if (error instanceof LaravelError && error.status === 401) {
       jar.set(customerCookie, "", sessionCookieOptions(customerCookie, true));
       redirect("/login?expired=1");
     }
-    status = error instanceof LaravelError && error.status === 422 ? "stock" : "check";
+    throw error;
   }
-  redirect(shopHref(item.store, item.branch, "/cart", new URLSearchParams({ status, currency: displayCurrencyCode(item.currency) })));
+  const query = new URLSearchParams({ currency: item.currency });
+  if (issue) query.set("issue", issue);
+  if (issue === "check" || issue === "unavailable") redirect(shopHref(item.store, item.branch, "/cart", query));
+  query.set("variant", String(item.variantId));
+  redirect(shopHref(item.store, item.branch, "/products/" + item.productId, query));
+}
+
+export async function clearGuestChoice() {
+  (await cookies()).delete(pendingItemCookie);
 }
 
 export async function register(_: FormState, form: FormData): Promise<FormState> {
@@ -102,7 +120,7 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   const email = emailAddress(form);
   const password = field(form, "password");
   const passwordConfirmation = field(form, "password_confirmation");
-  if (password !== passwordConfirmation) return { error: auth.passwordMismatch };
+  if (password !== passwordConfirmation) return { fields: { password_confirmation: auth.passwordMismatch } };
 
   let sent: boolean;
   try {
@@ -120,14 +138,21 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
     sent = result.verification_code_sent;
   } catch (error) {
     if (error instanceof LaravelError && error.status === 422) {
-      if (error.payload.errors?.phone_code) return { phoneCodeError: error.payload.errors.phone_code[0] };
-      if (error.payload.errors?.phone) return { phoneError: error.payload.errors.phone[0] };
-      if (error.payload.errors?.email) return { error: auth.signUpEmail };
+      const fields: Record<string, string> = {};
+      for (const name of ["f_name", "l_name", "email", "phone", "phone_code", "password", "password_confirmation"]) {
+        const message = error.payload.errors?.[name]?.[0];
+        if (message) fields[name] = name === "email" ? auth.signUpEmail : message;
+      }
+      if (Object.keys(fields).length) return { fields, phoneCodeError: fields.phone_code };
     }
     return formError(error, auth.signUpFailed, auth.rateLimited);
   }
-  (await cookies()).set(verificationEmailCookie, email, { ...cookieOptions, maxAge: 1800 });
-  redirect(sent ? "/shop/verify-email" : "/shop/verify-email?delivery=unavailable");
+  const jar = await cookies();
+  jar.set(verificationEmailCookie, email, { ...cookieOptions, maxAge: 1800 });
+  if (sent) jar.set(verificationCooldown, String(Date.now() + 60_000), { ...cookieOptions, maxAge: 60 });
+  else jar.delete(verificationCooldown);
+  redirect(authPath("/shop/verify-email", form.get("continue"), formSelection(form),
+    sent ? { registered: "1" } : { delivery: "unavailable" }));
 }
 
 export async function sendRegistrationPhoneCode(_: FormState, form: FormData): Promise<FormState> {
@@ -136,7 +161,7 @@ export async function sendRegistrationPhoneCode(_: FormState, form: FormData): P
     const result = await laravel<{ message: string }>("registration/phone/code", {
       body: { phone: field(form, "phone").trim(), email: emailAddress(form) },
     });
-    return { notice: result.message };
+    return { notice: result.message, retryAt: Date.now() + 60_000 };
   } catch (error) {
     if (error instanceof LaravelError && error.status === 422) {
       return error.payload.errors?.phone ? { phoneError: error.payload.errors.phone[0] } : { error: auth.phoneAndEmailRequired };
@@ -153,10 +178,12 @@ export async function verifyEmail(_: FormState, form: FormData): Promise<FormSta
   try {
     await laravel("email/verify", { body: { email, code: field(form, "code").trim() } });
   } catch (error) {
+    if (error instanceof LaravelError && error.status === 422) return { fields: { code: auth.verifyFailed } };
     return formError(error, auth.verifyFailed, auth.rateLimited);
   }
   jar.delete(verificationEmailCookie);
-  redirect("/login?verified=1");
+  jar.delete(verificationCooldown);
+  redirect(authPath("/login", form.get("continue"), formSelection(form), { verified: "1" }));
 }
 
 export async function resendCode(): Promise<FormState> {
@@ -165,7 +192,9 @@ export async function resendCode(): Promise<FormState> {
   if (!email) return { error: auth.signInToVerify };
   try {
     const { message } = await laravel<{ message: string }>("email/resend", { body: { email } });
-    return { notice: message };
+    const retryAt = Date.now() + 60_000;
+    (await cookies()).set(verificationCooldown, String(retryAt), { ...cookieOptions, maxAge: 60 });
+    return { notice: message, retryAt };
   } catch (error) {
     return formError(error, auth.deliveryUnavailable, auth.rateLimited);
   }

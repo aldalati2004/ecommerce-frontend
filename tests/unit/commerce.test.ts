@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { shopReturn } from "@/features/store-context/navigation";
+import { maskEmail } from "@/features/auth/presentation";
+import { authPath, shopReturn } from "@/features/store-context/navigation";
 import { retryAfter } from "@/shared/api/http-error";
 import { cartRequest } from "@/features/cart/mutations";
 import { isCheckoutAmount, lineSubtotal } from "@/features/checkout/decimal";
@@ -74,5 +75,23 @@ describe("manual collection eligibility", () => {
     expect(manualPaymentKind({ ...row, payment_method: { code: "sham_cash" }, merchant_reference: "fixture", transfer_reference: "ref" }, "staff")).toBe("sham_cash");
     expect(manualPaymentKind({ ...row, payment_method: { code: "visa_test" } }, "owner")).toBeNull();
     expect(manualPaymentKind({ ...row, status: "paid" }, "owner")).toBeNull();
+  });
+});
+
+describe("guest authentication navigation", () => {
+  it("carries only scoped product selections through auth", () => {
+    const origin = "/shop/default/products/8?variant=13&branch=west&currency=SYP&role=owner";
+    const safe = "/shop/default/products/8?currency=SYP&variant=13&branch=west";
+    expect(shopReturn(origin)).toBe(safe);
+    expect(authPath("/login", origin, false)).toBe("/login?continue=" + encodeURIComponent(safe));
+    expect(authPath("/login", origin, true, { verified: "1" })).toBe("/login?verified=1&add=1");
+    for (const url of ["/panel", "//outside.test", "/shop/login", "/shop/register", "/shop/default/products/1/../2"]) {
+      expect(authPath("/login", url, false)).toBe("/login");
+    }
+  });
+
+  it("masks both parts of the delivery address and normalizes numerals", () => {
+    expect(maskEmail("٤test@example.test")).toBe("4•••@e•••.test");
+    expect(maskEmail(undefined)).toBe("•••");
   });
 });

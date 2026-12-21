@@ -2,15 +2,19 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { revalidatePath } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { laravel, LaravelError, type ShopScope } from "@/shared/api/laravel";
 import { expireSession, sessionLogin } from "@/features/auth/session-expired";
 import { getShopLocale } from "@/shared/i18n/current-locale";
 import { shopMessages } from "@/shared/i18n/messages";
 import { displayCurrencyCode, isSlug, shopHref } from "@/features/store-context/navigation";
-import { cookieOptions, customerCookie, pendingItemCookie, verificationEmailCookie, type CartSelection } from "@/features/auth/session";
-import { sendCartAddition } from "./api";
+import { requireCustomerForItem, customerCookie, pendingItemCookie, verificationEmailCookie, verificationCooldown } from "@/features/auth/session";
+import { selectionNotice } from "@/features/auth/selection";
+import { moneyLabel } from "@/features/checkout/copy";
+import { additionIssue, getCart, sendCartAddition, type AdditionSelection } from "./api";
 import { cartRequest } from "./mutations";
+import { customerShopHref } from "@/features/account/navigation";
+import { canProceed, cartSnapshot } from "./state";
 
 export type CartResult = { error?: string; saved?: boolean; retryAt?: number };
 
@@ -43,29 +47,48 @@ export async function changeCart(scope: ShopScope, itemId: number, variantId: nu
   return { saved: true };
 }
 
-export async function addItem(_: string, form: FormData): Promise<string> {
-  const { cart } = shopMessages(await getShopLocale());
-  const store = form.get("store");
-  const branch = form.get("branch");
-  const variantId = Number(form.get("variantId"));
+// Recheck stock and prices just before handing off to the existing checkout.
+export async function reviewCart(scope: ShopScope, snapshot: string): Promise<CartResult> {
+  const locale = await getShopLocale();
+  const { cart } = shopMessages(locale);
+  if (!isSlug(scope.store) || !isSlug(scope.branch)) return { error: cart.loadFailed };
+  const destination = customerShopHref(scope, "/cart");
+  const token = (await cookies()).get(customerCookie)?.value;
+  if (!token) redirect(sessionLogin(destination));
+  try {
+    const latest = await getCart(scope, token);
+    if (!canProceed(latest) || cartSnapshot(latest) !== snapshot) {
+      revalidatePath(shopHref(scope.store), "layout");
+      return { error: locale === "ar" ? "تغيّرت السلة. راجع الكميات والأسعار قبل المتابعة." : "Your cart changed. Review quantities and prices before continuing." };
+    }
+  } catch (error) {
+    if (error instanceof LaravelError && error.status === 401) return expireSession(customerCookie, destination);
+    return { error: cart.loadFailed, retryAt: error instanceof LaravelError ? error.retryAt : undefined };
+  }
+  redirect(customerShopHref(scope, "/checkout"));
+}
+
+export async function addItem(item: AdditionSelection, _: string, form: FormData): Promise<string> {
+  const locale = await getShopLocale();
+  const { cart } = shopMessages(locale);
+  const { store, branch, currency, productId, variantId, amount } = item;
   const quantity = Number(form.get("quantity"));
   if (!isSlug(store) || !isSlug(branch) || !Number.isSafeInteger(variantId) || variantId < 1
     || !Number.isSafeInteger(quantity) || quantity < 1) return cart.invalidQuantity;
 
   const jar = await cookies();
   const token = jar.get(customerCookie)?.value;
-  const currency = displayCurrencyCode(form.get("currency"));
-  const item: CartSelection = { store, branch, currency, variantId, quantity, expiresAt: Date.now() + 1800000 };
   if (token) {
     let signedIn = true;
     try {
-      await sendCartAddition(item, token);
+      await sendCartAddition(item, quantity, token);
     } catch (error) {
       if (error instanceof LaravelError && error.status === 401) {
         jar.delete(customerCookie);
         signedIn = false;
-      } else if (error instanceof LaravelError && error.status === 422) {
-        return cart.insufficientStock;
+      } else if (error instanceof LaravelError && [404, 409, 422].includes(error.status)) {
+        refresh();
+        return selectionNotice(additionIssue(error), locale) ?? cart.insufficientStock;
       } else {
         return cart.checkAddition;
       }
@@ -73,8 +96,7 @@ export async function addItem(_: string, form: FormData): Promise<string> {
     if (signedIn) redirect(shopHref(store, branch, "/cart", new URLSearchParams({ status: "added", currency })));
   }
 
-  jar.set(pendingItemCookie, JSON.stringify(item), { ...cookieOptions, maxAge: 1800 });
-  redirect("/login");
+  return requireCustomerForItem({ store, branch, currency, productId, variantId, quantity, unitPrice: moneyLabel(amount, currency) });
 }
 
 export async function signOut(form: FormData) {
@@ -88,6 +110,7 @@ export async function endCustomerSession(form: FormData) {
   jar.delete(customerCookie);
   jar.delete(pendingItemCookie);
   jar.delete(verificationEmailCookie);
+  jar.delete(verificationCooldown);
   const store = form.get("store");
   const branch = form.get("branch");
   return isSlug(store) ? shopHref(store, isSlug(branch) ? branch : undefined) : "/shop";

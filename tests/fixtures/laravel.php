@@ -72,6 +72,12 @@ $account = static function (string $name, string $role, ?int $store = null, ?int
 $mode = $argv[1] ?? '';
 if ($mode === 'seed') {
     $store = Store::where('slug', Store::DEFAULT_SLUG)->sole();
+    // The reference-only seed can lack SYP. A silent USD fallback cannot exercise converted prices.
+    App\Models\Currency::firstOrCreate(['store_id' => $store->id, 'code' => 'SYP'], [
+        'name' => 'Syrian Pound', 'name_ar' => 'ليرة سورية', 'symbol' => 'SYP',
+        'decimal_places' => 0, 'rate' => '13000', 'is_base' => false, 'is_active' => true,
+    ]);
+    app(App\Domain\Currency\CurrencyRepository::class)->flush($store->id);
     $branch = $store->branches()->where('slug', 'main')->sole();
     $otherBranch = $store->branches()->firstOrCreate(['slug' => 'west'], ['name' => 'Fixture West']);
     $otherStore = Store::firstOrCreate(['slug' => 'fixture-other'], ['name' => 'Fixture Other']);

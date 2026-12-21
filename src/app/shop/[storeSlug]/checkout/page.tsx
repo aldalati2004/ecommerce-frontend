@@ -10,10 +10,13 @@ import { checkoutCopy } from "@/features/checkout/copy";
 import { CheckoutForm } from "@/features/checkout/checkout-form";
 import { shippingOptions } from "@/features/checkout/shipping";
 import { checkoutPaymentCode, type Address, type CurrencyOption, type PaymentMethod } from "@/features/checkout/types";
-import { isSlug, shopHref } from "@/features/store-context/navigation";
-import { laravel, LaravelError, type ShopScope } from "@/shared/api/laravel";
+import { isSlug, displayCurrencyCode } from "@/features/store-context/navigation";
+import { laravel, LaravelError, productImageUrl, type ShopScope } from "@/shared/api/laravel";
 import { getShopLocale } from "@/shared/i18n/current-locale";
-import { ShopHeader } from "@/shared/layout/shop-header";
+import { AccountHeader } from "@/features/account/account-header";
+import { AccountRetry } from "@/features/account/retry";
+import { canProceed } from "@/features/cart/state";
+import { customerShopHref } from "@/features/account/navigation";
 import { ShopLoading } from "@/shared/layout/shop-loading";
 
 type Props = { params: Promise<{ storeSlug: string }>; searchParams: Promise<SearchParams> };
@@ -21,7 +24,7 @@ type Props = { params: Promise<{ storeSlug: string }>; searchParams: Promise<Sea
 async function checkoutData(scope: ShopScope, token: string) {
   const options = { scope, token };
   const cart = await getCart(scope, token);
-  if (!cart.items.length) return { cart, addresses: [], shipping: [], methods: [], currencies: [] };
+  if (!canProceed(cart)) return { cart, addresses: [], shipping: [], methods: [], currencies: [] };
 
   const [addressResult, shipping, available] = await Promise.all([
     laravel<{ address: Address[] }>("addressuser", options),
@@ -42,15 +45,16 @@ async function CheckoutContent({ params, searchParams }: Props) {
   const token = jar.get(customerCookie)?.value;
   const branch = query.branch ?? "main";
   if (!isSlug(storeSlug) || !isSlug(branch)) notFound();
-  if (!token) redirect("/login?" + new URLSearchParams({ continue: shopHref(storeSlug, branch, "/checkout") }));
-  const scope = { store: storeSlug, branch };
+  const scope = { store: storeSlug, branch, currency: displayCurrencyCode(query.currency) };
+  const destination = customerShopHref(scope, "/checkout");
+  if (!token) redirect("/login?" + new URLSearchParams({ continue: destination }));
   const copy = checkoutCopy(locale);
 
   let data: Awaited<ReturnType<typeof checkoutData>> | undefined;
   try {
     data = await checkoutData(scope, token);
   } catch (error) {
-    if (error instanceof LaravelError && error.status === 401) await expireSession(customerCookie);
+    if (error instanceof LaravelError && error.status === 401) await expireSession(customerCookie, destination);
     if (error instanceof LaravelError && error.status === 404) notFound();
   }
   const known = (values: { id: number }[], candidate: unknown) =>
@@ -58,14 +62,17 @@ async function CheckoutContent({ params, searchParams }: Props) {
 
   return (
     <>
-      <ShopHeader scope={scope} signedIn locale={locale} cartQuantity={data?.cart.total_quantity} />
+      <AccountHeader scope={scope} locale={locale} checkoutQuantity={data?.cart.total_quantity ?? 0} />
       <main className="shell checkout-page">
-        <Link className="text-link" href={shopHref(scope.store, scope.branch, "/cart")}>{copy.back}</Link>
+        <Link className="text-link" href={customerShopHref(scope, "/cart")}>{copy.back}</Link>
         <h1>{copy.title}</h1>
-        {!data ? <p className="empty" role="alert">{copy.loadError}</p> : !data.cart.items.length ? (
+        {!data ? <><p className="empty" role="alert">{copy.loadError}</p><AccountRetry locale={locale} /></> : !data.cart.items.length ? (
           <p className="empty">{copy.empty}</p>
-        ) : (
-          <CheckoutForm key={data.addresses[0]?.id ?? "no-address"} scope={scope} locale={locale}
+        ) : !canProceed(data.cart) ? <p className="notice error" role="alert">{copy.stockError}</p> : (
+          <CheckoutForm key={JSON.stringify([scope, data.addresses, locale])} saved={query.saved === "1"}
+            items={data.cart.items.map(item => ({
+              ...item, product: item.product && { ...item.product, image_url: productImageUrl(item.product.image_url) },
+            }))} scope={scope} locale={locale}
             addresses={data.addresses} shipping={data.shipping} methods={data.methods}
             currencies={data.currencies} itemCount={data.cart.total_quantity}
             selection={{ addressId: known(data.addresses, query.address), shippingId: known(data.shipping, query.shipping),

@@ -7,7 +7,10 @@ import { displayQuantity, latinDigits, type ShopLocale } from "@/shared/i18n/loc
 import { shopMessages } from "@/shared/i18n/messages";
 import { ProductGallery } from "./product-gallery";
 
-export type ProductOption = { id: number; sku: string; quantity: number; price: string; photos: string[]; specs: { name: string; value: string }[] };
+export type ProductOption = {
+  id: number; productId: number; sku: string; quantity: number; limit: number; inCart: number;
+  price: string; amount: string; currency: string; photos: string[]; specs: { name: string; value: string }[];
+};
 
 export function ProductOptions({ name, description, options, initialId, scope, locale, fulfillment }: {
   name: string; description: string | null; options: ProductOption[]; initialId?: number; scope: ShopScope; locale: ShopLocale;
@@ -35,7 +38,8 @@ export function ProductOptions({ name, description, options, initialId, scope, l
           {available ? catalog.available(displayQuantity(item.quantity, locale)) : catalog.outOfStock}</span>
         <bdi className="sku" dir="ltr">{item.sku}</bdi>
       </div>
-      {available && <AddItemForm key={item.id} scope={scope} variantId={item.id} available={item.quantity} locale={locale} />}
+      {available && <AddItemForm key={item.id} item={{ ...scope, productId: item.productId, variantId: item.id,
+        amount: item.amount, currency: item.currency, inCart: item.inCart }} available={item.limit} locale={locale} />}
       {fulfillment}
       {description && <p className="product-description" dir="auto">{description}</p>}
       {!!item.specs.length && <dl className="shop-specifications">
