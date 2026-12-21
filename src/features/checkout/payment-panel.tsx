@@ -4,14 +4,13 @@ import { ConfirmAccountAction } from "@/features/account/forms";
 import { chooseCashForOrder } from "./actions";
 import { missingCashAmount } from "./order-eligibility";
 import { statusText } from "@/features/account/order-state";
-import { AccountRetry } from "@/features/account/retry";
 import type { ShopScope } from "@/shared/api/laravel";
 import { displayDate, latinDigits, type ShopLocale } from "@/shared/i18n/locale";
 import { checkoutCopy, moneyLabel } from "./copy";
 import { OrderControls } from "./order-controls";
 import type { CustomerOrder, ShamCashState } from "./order-types";
 import { PaymentRefresh, ReceivingQr, TransferAmount, TransferForm } from "./payment-controls";
-import { confirmedAmount, paymentName, paymentRevision, paymentView } from "./payment-state";
+import { confirmedAmount, paymentName, paymentView } from "./payment-state";
 
 export function PaymentPanel({ order, transfer, scope, locale, cashId }: {
   cashId?: number;
@@ -20,7 +19,7 @@ export function PaymentPanel({ order, transfer, scope, locale, cashId }: {
   const ar = locale === "ar";
   const copy = checkoutCopy(locale);
   const { payment } = order;
-  const { state, method, complete, correct, poll, cancelled } = paymentView(order.status, payment, transfer);
+  const { state, method, complete, poll, cancelled } = paymentView(order.status, payment, transfer);
   const sham = method === "sham_cash";
   const review = transfer?.review;
   const invoice = order.invoice ?? transfer?.invoice;
@@ -28,8 +27,6 @@ export function PaymentPanel({ order, transfer, scope, locale, cashId }: {
   const missingAmount = cashId ? missingCashAmount(order) : null;
   const cashDue = method === "cash" && poll;
   const qrSrc = transfer?.qr_image_url ? customerShopHref(scope, "/orders/" + order.id + "/qr") : null;
-  const props = { scope, orderId: order.id, locale };
-  const revision = paymentRevision(order, transfer);
 
   return <section className="checkout-card order-payment" aria-labelledby="payment-status-heading" id="payment">
     <header className="payment-heading">
@@ -46,7 +43,7 @@ export function PaymentPanel({ order, transfer, scope, locale, cashId }: {
       {order.status === "confirmed" && <div><dt>{copy.orderStatus}</dt><dd>{statusText(order.status, locale)}</dd></div>}
       {transfer?.transfer_reference && <div><dt>{copy.reference}</dt><dd><bdi dir="ltr">{latinDigits(transfer.transfer_reference)}</bdi></dd></div>}
     </dl>
-    {sham && !transfer && <><p className="notice error" role="alert">{copy.loadError}</p><AccountRetry locale={locale} /></>}
+    {sham && !transfer && <><p className="notice error" role="alert">{copy.loadError}</p><PaymentRefresh locale={locale} /></>}
     {cashDue && <>
       {payment?.amount != null && payment.currency_code && <div className="transfer-amount">
         <div>{copy.amountDue}<strong><bdi dir="ltr">{moneyLabel(payment.amount, payment.currency_code)}</bdi></strong></div>
@@ -70,8 +67,7 @@ export function PaymentPanel({ order, transfer, scope, locale, cashId }: {
     </>}
     {state === "awaiting_verification" && <p className="payment-note" role="status">{copy.reviewing} {ar
       ? "الحوالة قيد التحقق. لا تحوّل المبلغ مرة أخرى." : "Verification is in progress. Do not transfer again."}</p>}
-    {sham && <TransferForm key={order.id} {...props} editable={complete || correct}
-      previous={transfer?.transfer_reference ?? null} />}
+    {sham && <TransferForm locale={locale} />}
     {review && !cancelled && <div className="notice error transfer-review" role="status">
       <strong>{latinDigits(review.message)}</strong>
       <dl className="receipt-metadata">
@@ -92,7 +88,7 @@ export function PaymentPanel({ order, transfer, scope, locale, cashId }: {
         : "Your order will await collection until staff confirm receipt of the amount."} />}
     <div className="payment-actions">
       {invoice && <Link className="button primary" href={customerShopHref(scope, "/invoices/" + invoice.id)}>{copy.invoice} · <bdi>{latinDigits(invoice.invoice_number)}</bdi></Link>}
-      {(!sham || transfer) && <PaymentRefresh key={revision} {...props} sham={sham} poll={poll} revision={revision} />}
+      {(!sham || transfer) && <PaymentRefresh locale={locale} />}
       <Link className="text-link" href={accountHref(scope, "payments")}>{ar ? "سجل الدفعات" : "Payment history"}</Link>
     </div>
     <OrderControls key={JSON.stringify([order.can_cancel, order.can_return, order.returns?.length])} order={order} scope={scope} locale={locale} />

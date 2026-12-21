@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ShamCashState } from "@/features/checkout/order-types";
-import { confirmedAmount, paymentRevision, paymentView, referenceAllowed } from "@/features/checkout/payment-state";
+import { confirmedAmount, observeOriginal, paymentRevision, paymentView, referenceAllowed, referenceOutcome } from "@/features/checkout/payment-state";
+import { checkoutCopy } from "@/features/checkout/copy";
 
 const payment = {
   payment_method_code: "sham_cash", payment_method_name: "Sham Cash", payment_method: null,
@@ -10,6 +11,33 @@ const transfer: ShamCashState = {
   order_id: 1, merchant_reference: "test", transfer_reference: null, amount: "150000", currency_code: "SYP",
   qr_image_url: null, verification_status: "awaiting_payment", order_status: "awaiting_payment", invoice: null, review: null,
 };
+
+describe("unconfirmed reference submissions", () => {
+  const attempt = { original: "OLD", attempted: "NEW", firstSeen: null, retryReady: false };
+
+  it("prioritizes closure over a matching number and distinguishes conflicts from an early read", () => {
+    expect(referenceOutcome(attempt, "NEW", false)).toBe("closed");
+    expect(referenceOutcome(attempt, "NEW", true)).toBe("matched");
+    expect(referenceOutcome(attempt, "OTHER", true)).toBe("conflict");
+    expect(referenceOutcome(attempt, "OLD", true)).toBe("unresolved");
+    expect(referenceOutcome({ ...attempt, original: null }, null, true)).toBe("unresolved");
+  });
+
+  it("requires separate, spaced observations without replacing the original or the attempted value", () => {
+    const first = observeOriginal(attempt, 20000);
+    expect(first.retryReady).toBe(false);
+    expect(observeOriginal(first, 27999).retryReady).toBe(false);
+    expect(observeOriginal(first, 28000)).toEqual({ ...first, retryReady: true });
+  });
+
+  it("distinguishes checking the saved reference from retrying a save in both languages", () => {
+    expect(checkoutCopy("ar").referenceUncertain).toContain("دون إعادة الإرسال");
+    expect(checkoutCopy("en").referenceUncertain).toContain("without resending");
+    for (const locale of ["ar", "en"] as const) {
+      expect(checkoutCopy(locale).checkReference).not.toBe(checkoutCopy(locale).retryReference);
+    }
+  });
+});
 
 describe("customer payment states", () => {
   it("detects corrections during polling even while verification is still pending", () => {

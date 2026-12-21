@@ -18,13 +18,18 @@ export function sessionLogin(destination?: string, expired = false) {
   return "/login" + (params.size ? "?" + params : "");
 }
 
-export async function expireSession(name: SessionCookie, destination?: string): Promise<never> {
-  const token = (await cookies()).get(name)?.value;
-  if (!token) redirect(sessionLogin(destination));
+// Bind cleanup to the cookie that was rejected, even if another tab signs in before navigation.
+export function expiredSessionPath(token: string, name: SessionCookie, destination?: string) {
   const expiry = String(Date.now() + 60_000);
   const next = shopReturn(destination) ?? "";
   const params = new URLSearchParams({ expiry, next, proof: signature(token, name, expiry, next) });
-  redirect(sessionPolicy[name].cleanup + "?" + params);
+  return sessionPolicy[name].cleanup + "?" + params;
+}
+
+export async function expireSession(name: SessionCookie, destination?: string): Promise<never> {
+  const token = (await cookies()).get(name)?.value;
+  if (!token) redirect(sessionLogin(destination));
+  redirect(expiredSessionPath(token, name, destination));
 }
 
 export function clearExpiredSession(name: SessionCookie) {

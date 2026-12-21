@@ -6,6 +6,25 @@ import type { CustomerOrder, ShamCashState } from "./order-types";
 
 type RecordPayment = NonNullable<CustomerOrder["payment"]>;
 
+export type UncertainReference = {
+  original: string | null; attempted: string; firstSeen: number | null; retryReady: boolean;
+};
+
+// Two spaced reads only permit a deliberate retry of the SAME value. The actual
+// write is still conditional on Laravel checking the original under its locks.
+export const referenceReadInterval = 8000;
+
+export function observeOriginal(attempt: UncertainReference, now: number): UncertainReference {
+  const firstSeen = attempt.firstSeen ?? now;
+  return { ...attempt, firstSeen, retryReady: now - firstSeen >= referenceReadInterval };
+}
+
+export function referenceOutcome(attempt: UncertainReference, current: string | null, editable: boolean) {
+  if (!editable) return "closed";
+  if (current === attempt.attempted) return "matched";
+  return current === attempt.original ? "unresolved" : "conflict";
+}
+
 export function methodCode(payment: RecordPayment | null) {
   if (payment?.merchant_reference) return "sham_cash";
   const code = payment?.payment_method_code ?? payment?.payment_method?.code;

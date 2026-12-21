@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expireSession, sessionLogin } from "@/features/auth/session-expired";
 import { Suspense } from "react";
 import Link from "next/link";
@@ -5,7 +6,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { customerCookie } from "@/features/auth/session";
 import { OrderProgress } from "@/features/account/order-progress";
-import { AccountRetry } from "@/features/account/retry";
+import { PaymentReadProvider, PaymentRefresh } from "@/features/checkout/payment-controls";
 import { accountCopy } from "@/features/account/copy";
 import { accountHref, customerShopHref } from "@/features/account/navigation";
 import type { SearchParams } from "@/features/catalog/catalog";
@@ -15,7 +16,7 @@ import { OrderReceipt } from "@/features/checkout/order-receipt";
 import { PaymentPanel } from "@/features/checkout/payment-panel";
 import { checkoutPaymentCode, type PaymentMethod } from "@/features/checkout/types";
 import { missingCashAmount } from "@/features/checkout/order-eligibility";
-import { methodCode } from "@/features/checkout/payment-state";
+import { methodCode, paymentRevision, paymentView } from "@/features/checkout/payment-state";
 import { displayCurrencyCode, isSlug } from "@/features/store-context/navigation";
 import { laravel, LaravelError } from "@/shared/api/laravel";
 import { getShopLocale } from "@/shared/i18n/current-locale";
@@ -67,14 +68,21 @@ async function OrderContent({ params, searchParams }: Props) {
   }
 
   const invoice = order?.invoice ?? transfer?.invoice ?? null;
+  const view = order && paymentView(order.status, order.payment, transfer);
+  // Keep the draft in this page's memory across failed reads. Never send the cookie to the client.
+  const editorKey = createHash("sha256").update(JSON.stringify([token, storeSlug, branch, orderId])).digest("hex");
 
   return (
-    <>
+    <PaymentReadProvider key={editorKey} scope={navigationScope} orderId={Number(orderId)} snapshot={{
+      missing: !order || (view?.method === "sham_cash" && !transfer),
+      revision: paymentRevision(order, transfer), sham: view?.method === "sham_cash", poll: !!view?.poll,
+      editable: !!(view?.complete || view?.correct), previous: transfer?.transfer_reference ?? null,
+    }}>
       <AccountHeader scope={navigationScope} locale={locale} />
       <main className="shell checkout-page">
         <Link className="text-link" href={backHref}>{backLabel}</Link>
         <h1>{copy.orderTitle(displayQuantity(Number(orderId), locale))}</h1>
-        {!order ? <><p className="empty" role="alert">{copy.loadError}</p><AccountRetry locale={locale} /></> : (
+        {!order ? <><p className="empty" role="alert">{copy.loadError}</p><PaymentRefresh locale={locale} /></> : (
           <div className="customer-order-detail">
             <OrderProgress order={order} locale={locale} />
             <div className="order-layout">
@@ -84,7 +92,7 @@ async function OrderContent({ params, searchParams }: Props) {
           </div>
         )}
       </main>
-    </>
+    </PaymentReadProvider>
   );
 }
 

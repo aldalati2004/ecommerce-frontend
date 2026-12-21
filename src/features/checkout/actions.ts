@@ -248,8 +248,7 @@ export async function sendTransferReference(scope: ShopScope, orderId: number, p
         return { error: copy.referenceError };
       }
     }
-    return { uncertain: true, error: ar ? "تعذّر تأكيد الإرسال. أعد تحميل الصفحة للتحقق من الحالة قبل المحاولة مجدداً."
-      : "Submission could not be confirmed. Reload to check the status before retrying." };
+    return { uncertain: true };
   }
   return { saved: true };
 }

@@ -7,6 +7,10 @@ if (origin.hostname !== "127.0.0.1" || origin.protocol !== "http:" || origin.use
 
 let mode = "healthy";
 let checkoutAttempts = 0;
+const referenceAttempts = new Map();
+const referenceForwards = new Map();
+const referenceStatuses = new Map();
+let releaseReference;
 const json = (out, status, value, headers = {}) => {
   out.writeHead(status, { "content-type": "application/json", ...headers });
   out.end(JSON.stringify(value));
@@ -16,13 +20,23 @@ createServer(async (request, out) => {
   const url = new URL(request.url ?? "/", "http://127.0.0.1:8192");
   if (url.pathname === "/__fixture") {
     const requested = url.searchParams.get("mode");
-    if (request.method === "POST" && ["healthy", "payment-outage", "read-outage", "checkout-timeout", "login-limited"].includes(requested)) {
+    if (request.method === "POST" && ["healthy", "payment-outage", "order-outage", "read-outage", "checkout-timeout", "login-limited", "reference-delay"].includes(requested)) {
+      releaseReference?.();
       mode = requested;
       checkoutAttempts = 0;
     }
-    return json(out, 200, { mode, checkoutAttempts });
+    const order = url.searchParams.get("order");
+    return json(out, 200, { mode, checkoutAttempts, referenceAttempts: referenceAttempts.get(order) ?? 0,
+      referenceForwards: referenceForwards.get(order) ?? 0, referenceStatuses: referenceStatuses.get(order) ?? [] });
   }
   if (!url.pathname.startsWith("/api/")) return json(out, 404, {});
+  const reference = /^\/api\/my-orders\/(\d+)\/sham-cash\/reference$/.exec(url.pathname);
+  if (request.method === "POST" && reference) {
+    referenceAttempts.set(reference[1], (referenceAttempts.get(reference[1]) ?? 0) + 1);
+  }
+  if (mode === "order-outage" && request.method === "GET" && /^\/api\/my-orders\/\d+$/.test(url.pathname)) {
+    return json(out, 503, { message: "Synthetic order outage" });
+  }
   if (mode === "payment-outage" && request.method === "GET" &&
     (url.pathname === "/api/paymentuser" || /^\/api\/my-orders\/\d+\/sham-cash$/.test(url.pathname))) {
     return json(out, 503, { message: "Synthetic payment diagnostic" });
@@ -43,11 +57,28 @@ createServer(async (request, out) => {
     }
     const hold = mode === "checkout-timeout" && request.method === "POST" && url.pathname === "/api/saleOrder";
     if (hold) checkoutAttempts++;
+    if (request.method === "POST" && reference) {
+      // Simulate a write still in flight after the caller has timed out. Forward it just once.
+      if (mode === "reference-delay" && !releaseReference) {
+        await new Promise(resolve => {
+          const timer = setTimeout(() => releaseReference?.(), 30000);
+          releaseReference = () => {
+            clearTimeout(timer);
+            releaseReference = undefined;
+            resolve();
+          };
+        });
+      }
+      referenceForwards.set(reference[1], (referenceForwards.get(reference[1]) ?? 0) + 1);
+    }
     const upstream = await fetch(origin.origin + url.pathname + url.search, {
       method: request.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined,
       redirect: "manual",
     });
     const bytes = Buffer.from(await upstream.arrayBuffer());
+    if (request.method === "POST" && reference) {
+      referenceStatuses.set(reference[1], [...(referenceStatuses.get(reference[1]) ?? []), upstream.status]);
+    }
     if (hold) await new Promise((done) => setTimeout(done, 10_000));
     if (out.destroyed) return;
     const reply = {};
